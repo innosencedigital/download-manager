@@ -10,6 +10,7 @@ import threading
 import urllib.request
 import webbrowser
 
+from . import ABOUT
 from .engine import Engine
 from .server import WEB, make_server
 
@@ -36,12 +37,19 @@ def load_token():
 
 
 def write_extension(token):
-    """Copy the browser extension out with the address and token filled in."""
+    """Copy the browser extension out with the address, token and version filled in."""
     out = os.path.join(DATA, "extension")
     shutil.copytree(os.path.join(ROOT, "extension"), out, dirs_exist_ok=True)
     with open(os.path.join(out, "config.js"), "w") as f:
         f.write("const HAUL = %s;\n" % json.dumps(
-            {"base": "http://127.0.0.1:%d" % PORT, "token": token}))
+            {"base": "http://127.0.0.1:%d" % PORT, "token": token, "about": ABOUT}))
+    if ABOUT["version"]:
+        path = os.path.join(out, "manifest.json")
+        with open(path) as f:
+            manifest = json.load(f)
+        manifest["version"] = ABOUT["version"]
+        with open(path, "w") as f:
+            json.dump(manifest, f, indent=2)
 
 
 def fail(message):

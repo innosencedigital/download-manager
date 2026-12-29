@@ -8,6 +8,7 @@ a = Analysis(
     [os.path.join(SPECPATH, "start.py")],
     pathex=[root],
     datas=[(os.path.join(root, "haul", "web"), "haul/web"),
+           (os.path.join(root, "build", "build.json"), "haul"),
            (os.path.join(root, "extension"), "extension")],
     hiddenimports=["certifi"],
     excludes=["tkinter", "unittest", "test"],

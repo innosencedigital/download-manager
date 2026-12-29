@@ -11,6 +11,7 @@ import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import ABOUT
 from .engine import Busy, Fatal, clean_url, probe
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -104,7 +105,7 @@ def make_server(engine, token, port, extension_dir, show_window=lambda: None,
                                         % engine.settings["theme"].encode())
                 return self.reply(200, page, ctype)
             if parts.path == "/api/state":
-                return self.reply(200, engine.state())
+                return self.reply(200, dict(engine.state(), about=ABOUT))
             if parts.path == "/api/history":
                 q = urllib.parse.parse_qs(parts.query).get("q", [""])[0]
                 return self.reply(200, engine.history(q))

@@ -68,6 +68,7 @@ jobs:
           version=$(python packaging/release.py version "$BUMP")
           [ -n "$version" ] || echo "This commit has already been released."
           echo "HAUL_VERSION=$version" >> "$GITHUB_ENV"
+          echo "HAUL_RELEASED=$(date +%s)" >> "$GITHUB_ENV"   # shown in the app
 
       - name: Build the DMG
         if: env.HAUL_VERSION != ''

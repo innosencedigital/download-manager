@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import haul                                                     # noqa: E402
+import haul.__main__ as app                                     # noqa: E402
 from haul import engine as eng                                   # noqa: E402
 from haul.server import make_server                              # noqa: E402
 
@@ -639,6 +641,22 @@ class Api(Base):
         self.assertEqual(self.call("/api/item/%s/rename" % i, {"name": "a.bin"})[0], 200)
         self.assertEqual(self.call("/api/item/%s/rename" % i, {"name": ""})[0], 400)
         self.assertEqual(os.listdir(self.out), ["a.bin"])
+
+    def test_version_is_shown_in_the_app_and_extension(self):
+        about = json.loads(self.call("/api/state")[1])["about"]
+        self.assertEqual(about, {"version": "", "time": None, "released": False}, "from source")
+        made = {"version": "1.4.2", "time": 1798000000, "released": True}
+        path = os.path.join(self.tmp.name, "build.json")
+        with open(path, "w") as f:
+            json.dump(made, f)
+        self.assertEqual(haul.read_about(path), made)
+        with mock.patch.object(app, "DATA", self.tmp.name), mock.patch.object(app, "ABOUT", made):
+            app.write_extension("T" * 40)
+        with open(os.path.join(self.tmp.name, "extension", "manifest.json")) as f:
+            manifest = json.load(f)
+        self.assertEqual((manifest["version"], manifest["name"]), ("1.4.2", "Download Manager"))
+        with open(os.path.join(self.tmp.name, "extension", "config.js")) as f:
+            self.assertIn(json.dumps(made), f.read())
 
     def test_extension_button_shows_the_folder_itself(self):
         with mock.patch("haul.server.reveal", return_value=None) as reveal:

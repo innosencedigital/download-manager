@@ -57,8 +57,8 @@ function clock(s) {
   const two = n => String(n).padStart(2, "0"), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
   return (h ? h + ":" + two(m) : m) + ":" + two(s % 60);
 }
-const when = t => new Date(t * 1000).toLocaleString("en-GB",
-  { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = (t, year) => new Date(t * 1000).toLocaleString("en-GB",
+  { day: "numeric", month: "short", year, hour: "2-digit", minute: "2-digit" });
 
 // Each fact is [kind, value, rest]. The kind sets its colour and icon; the value is bold.
 function facts(d) {
@@ -441,6 +441,10 @@ function fillSettings() {
     const field = b.parentNode.querySelector("input");
     b.disabled = +b.dataset.by < 0 ? +field.value <= +field.min : +field.value >= +field.max;
   }
+  const a = state.about;
+  put($("version"), a.version || "Development copy");
+  put($("released"), a.version ? (a.released ? "Released " : "Built from the source code ") + when(a.time, "numeric")
+    : "Running from the source code");
   settingsLoaded = true;
 }
 function show(name) {

@@ -105,6 +105,10 @@ The browser extension:
 
 Because it covers all sites, the browser warns that the extension can read and change your data on every website. It doesn't read or change any pages, and it doesn't run in private windows.
 
+## Check your version
+
+**Settings, About** shows the version you have and when it was released. The extension's pop-up shows the same at the bottom. If the app is newer than the extension, the pop-up asks you to press reload in `chrome://extensions`.
+
 ## Limits
 
 - Download Manager has to be open for downloads and scheduled starts to run. Closing the window quits it, and it carries on when you open it again.

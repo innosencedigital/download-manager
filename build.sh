@@ -63,6 +63,13 @@ done
 iconutil -c icns "$ICONS" -o build/Haul.icns
 export HAUL_ICON="$PWD/build/Haul.icns"
 
+# What Settings and the extension show. Only GitHub sets HAUL_RELEASED, the release time.
+"$PY" -c '
+import json, os, time
+at = os.environ.get("HAUL_RELEASED")
+print(json.dumps({"version": os.environ["HAUL_VERSION"], "time": int(at or time.time()),
+                  "released": bool(at)}))' > build/build.json
+
 build/venv/bin/python -m PyInstaller --noconfirm --clean --log-level WARN \
   --distpath dist --workpath build/work packaging/Haul.spec
 rm -rf "dist/Download Manager"                      # loose copy that PyInstaller leaves beside the app

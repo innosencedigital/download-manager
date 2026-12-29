@@ -12,6 +12,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from haul import engine as eng                                   # noqa: E402
@@ -638,6 +639,11 @@ class Api(Base):
         self.assertEqual(self.call("/api/item/%s/rename" % i, {"name": "a.bin"})[0], 200)
         self.assertEqual(self.call("/api/item/%s/rename" % i, {"name": ""})[0], 400)
         self.assertEqual(os.listdir(self.out), ["a.bin"])
+
+    def test_extension_button_shows_the_folder_itself(self):
+        with mock.patch("haul.server.reveal", return_value=None) as reveal:
+            self.assertEqual(self.call("/api/reveal_extension", {})[0], 200)
+        reveal.assert_called_once_with(self.tmp.name)
 
     def test_handoff(self):
         good = {"url": self.site.base + "/file.bin", "size": len(DATA), "mime": "x/y",

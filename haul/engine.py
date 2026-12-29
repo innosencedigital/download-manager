@@ -222,6 +222,9 @@ def rate(samples):
     return max(0, (s[-1][1] - s[0][1]) / (s[-1][0] - s[0][0]))
 
 
+RELEASE = object()                       # tells a part's worker to stop, with nowhere to go
+
+
 class Segment:
     __slots__ = ("start", "pos", "end", "active", "error", "waiting", "samples",
                  "paused", "first", "handoff")
@@ -330,11 +333,43 @@ class Runner(threading.Thread):
             if running and not seg.paused and not seg.finished() and (paused is False or first):
                 self._find_worker(seg)
 
+    def allowed(self, n):
+        """How many connections make sense: small files aren't worth splitting far."""
+        if not self.item["resumable"]:
+            return 1
+        return max(1, min(n, self.item["size"] // MIN_SPLIT)) if self.item["size"] else n
+
+    def set_connections(self, n):
+        """Change the number of connections while the download is running."""
+        with self.lock:
+            if not self.workers or self.closing or self.error or self.stop.is_set():
+                return                   # the new number is used at the next start
+            self.limit = self.allowed(n)
+            for _ in range(self.limit - self._places_taken()):
+                w = threading.Thread(target=self._work, daemon=True)
+                self.workers.append(w)
+                w.start()
+            extra = sum(s.active or s.waiting for s in self.segments) - self.limit
+            if extra > 0:                # newest parts go first, chosen parts last
+                give = [s for s in reversed(self.segments) if s.active and s.handoff is None]
+                give.sort(key=lambda s: s.first)
+                for s in give[:extra]:
+                    s.handoff = RELEASE
+
+    def _places_taken(self):
+        return sum(s.active or s.waiting or (s.paused and not s.finished())
+                   for s in self.segments)
+
     def _find_worker(self, seg):
         """Get a connection onto this part now. Call with the lock held."""
-        if seg.active or seg.waiting:
-            return                       # it already has one
         busy = [s for s in self.segments if s.active or s.waiting]
+        if seg.active or seg.waiting:    # it already has one, but idle ones can help it
+            if seg.first:
+                for _ in range(self.limit - len(busy)):
+                    w = threading.Thread(target=self._work, daemon=True)
+                    self.workers.append(w)
+                    w.start()
+            return
         if len(busy) < self.limit:
             w = threading.Thread(target=self._work, args=(seg,), daemon=True)
             self.workers.append(w)
@@ -396,11 +431,8 @@ class Runner(threading.Thread):
 
     def _transfer(self):
         self.last_progress = time.monotonic()
-        n = self.item["connections"] if self.item["resumable"] else 1
-        if self.item["size"] and n > 1:
-            n = max(1, min(n, self.item["size"] // MIN_SPLIT))
         with self.lock:
-            self.limit = n
+            self.limit = n = self.allowed(self.item["connections"])
             self.workers = [threading.Thread(target=self._work, daemon=True) for _ in range(n)]
             for w in self.workers:
                 w.start()
@@ -438,6 +470,8 @@ class Runner(threading.Thread):
 
     def _take(self, wanted=None):
         with self.lock:
+            if sum(s.active or s.waiting for s in self.segments) >= self.limit:
+                return None              # the number of connections was lowered
             free = [s for s in self.segments
                     if not s.active and not s.paused and not s.finished()]
             if wanted in free:
@@ -449,6 +483,10 @@ class Runner(threading.Thread):
                         and s.end is not None and s.left() >= 2 * MIN_SPLIT]
                 big = max(busy, key=lambda s: (s.first, s.left()), default=None)
                 if not big or not self.item["resumable"]:
+                    return None
+                # A paused part keeps its connection's place, so resuming it doesn't leave
+                # another part waiting. Asking for a part first overrides that.
+                if not big.first and self._places_taken() >= self.limit:
                     return None
                 mid = big.pos + big.left() // 2
                 seg = Segment(mid, mid, big.end)
@@ -475,6 +513,8 @@ class Runner(threading.Thread):
             with self.lock:
                 seg.active = False
                 wanted, seg.handoff = seg.handoff, None
+                if wanted is RELEASE:
+                    wanted = None
                 others = any(s.active or s.waiting for s in self.segments if s is not seg)
                 if err is not None and not self.stop.is_set():
                     seg.error = str(err) or "The connection was lost."
@@ -917,6 +957,18 @@ class Engine:
                 pass
             it["part"] = None
 
+    def set_connections(self, item_id, value):
+        lo, hi = LIMITS["connections"]
+        with self.lock:
+            it = self.get(item_id)
+            if it["part"] and not it["resumable"]:
+                raise Fatal("This server allows only one connection for each file.")
+            it["connections"] = min(hi, max(lo, int(value)))
+            r = self.runners.get(item_id)
+            if r:
+                r.set_connections(it["connections"])
+            self._save(it)
+
     def set_priority(self, item_id, value):
         with self.lock:
             it = self.get(item_id)
@@ -992,6 +1044,8 @@ class Engine:
                     "size": it["size"], "done": done, "resumable": it["resumable"],
                     "parts": parts, "speed": speed,
                     "seconds": it["seconds"] + (time.monotonic() - r.ticked if r else 0), "connections": r.live() if r else 0,
+                    "max_connections": it["connections"],
+                    "limit": r.limit if r and r.workers else it["connections"],
                     "error": it["error"] or (r.reason if r else None), "priority": it["priority"],
                     "start_at": it["start_at"], "retry_at": it["retry_at"],
                     "folder": it["folder"], "known": it["part"] is not None,

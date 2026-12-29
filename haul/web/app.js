@@ -65,10 +65,8 @@ function facts(d) {
     case "downloading": {
       if (!d.known) return ["Connecting", d.error];
       const left = d.size && d.speed > 0 ? span((d.size - d.done) / d.speed) + " left" : "";
-      const c = d.connections;
       return [pct || "Downloading", amount, size(Math.round(d.speed)) + "/s", left, spent,
-        c + (c === 1 ? " connection" : " connections"),
-        parked, d.error && "Reconnecting", !d.resumable && "Pausing will start this file again from zero"];
+        d.connections < d.limit && d.connections + " of " + d.limit + " connected", parked, d.error && "Reconnecting", !d.resumable && "Pausing will start this file again from zero"];
     }
     case "stopped":
     case "paused": return [d.status === "paused" ? "Paused" : "Stopped", pct, amount, spent, parked,
@@ -144,13 +142,17 @@ function makeDownload(d) {
   pr.setAttribute("aria-label", "Priority");
   ["High", "Normal", "Low"].forEach((t, i) => pr.add(new Option(t + " priority", i)));
   pr.onchange = () => act(`item/${d.id}/priority`, { value: +pr.value });
+  const cn = document.createElement("select");
+  cn.setAttribute("aria-label", "Connections");
+  for (let n = 1; n <= 16; n++) cn.add(new Option(n + (n === 1 ? " connection" : " connections"), n));
+  cn.onchange = () => act(`item/${d.id}/connections`, { value: +cn.value });
   li.parts = {
     resume: button("Resume", go("resume"), "play"), pause: button("Pause", go("pause"), "pause"),
     restart: button("Restart", go("restart"), "again"),
     stop: button("Stop", go("stop"), "stop", true), del: deleteButton(d),
   };
   find("acts").append(...Object.values(li.parts));
-  li.parts.pr = pr;
+  Object.assign(li.parts, { pr, cn });
   const details = button("Show parts", () => {
     open.has(d.id) ? open.delete(d.id) : open.add(d.id);
     draw();
@@ -161,7 +163,7 @@ function makeDownload(d) {
   details.setAttribute("aria-controls", list.id);
   list.append(document.createElement("ul"), document.createElement("p"));
   li.details = details;
-  find("foot").append(details, pr);
+  find("foot").append(details, cn, pr);
   find("map").setAttribute("role", "progressbar");
   return li;
 }
@@ -171,6 +173,8 @@ function updateDownload(li, d) {
   put(name, d.name); name.title = d.url;
   put(li.querySelector(".tile"), tile(d.name));
   if (document.activeElement !== p.pr) p.pr.value = d.priority;
+  if (document.activeElement !== p.cn) p.cn.value = d.max_connections;
+  p.cn.hidden = d.known && !d.resumable;
   const running = d.status === "downloading";
   p.stop.hidden = d.status === "stopped";
   p.pause.hidden = !(running || d.status === "queued" || d.status === "retrying");

@@ -1,6 +1,6 @@
 # Plan: send files to a PS5 over FTP
 
-Status: planned, not started. The first step is a speed test, because it decides whether the rest is worth building.
+Status: to be built later, in this repository. Step 1 is written (`tools/ps5_speed_test.py`) and waiting for a result from the real console. That result decides whether the rest is worth building.
 
 ## What to expect
 
@@ -32,11 +32,12 @@ Status: planned, not started. The first step is a speed test, because it decides
 4. The tab in Haul.
 5. Splitting, only where the check passes.
 
-## Needed before starting
+## The setup
 
-- Name, version and port of the FTP server on the PS5
-- Firmware version
-- Cable or Wi-Fi, for both the Mac and the PS5
-- Current speed in FileZilla, and its simultaneous transfers setting
-- Typical files: a few very large ones or thousands of small ones
-- Destination: internal, M.2 or USB drive
+- Version given as 14.42 (not yet known whether that is the console's firmware or the FTP server)
+- Wi-Fi
+- FileZilla: 10 connections, about 12 MB/s in total
+- A mix of large files and many small ones
+- Destination: the internal drive
+
+12 MB/s is about the most a 100 Mbit/s link can carry, so the network may be the limit. If the speed test shows one connection doing as well as ten, a new uploader won't help with large files, and a network cable will.

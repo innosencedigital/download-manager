@@ -51,10 +51,12 @@ Nothing of yours goes into the DMG. Each person gets their own settings, history
 
 You can also control each part:
 
-- **Pause this part** frees its connection to help the others. The download waits, marked as paused, if only paused parts are left. **Resume** on the download resumes all of them.
-- **Download this part first** sends free connections to that part before any other.
+- **Pause this part** holds that part, and its connection waits with it. The other parts carry on. The download waits, marked as paused, if only paused parts are left. **Resume** on the download resumes all of them.
+- **Download this part first** sends free connections to that part before any other, including the connections of paused parts. This splits the part in two so that both halves download at once.
 
 **Time elapsed** counts only the time spent downloading, so pauses and waiting are left out. History shows the total for each finished file.
+
+The **connections** menu on each download changes how many it uses, from 1 to 16, even while it is running. More connections help when the server limits the speed of each one. They don't help when your own internet connection is the limit, and some servers refuse extra ones.
 
 **Parallel downloads** in the top right sets how many files download at once (1 to 10). **Options** sets a start time, priority, folder and number of connections for new downloads.
 

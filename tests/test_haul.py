@@ -298,6 +298,65 @@ class Downloads(Base):
         self.finish(i)
         self.assertEqual(min(self.site.ranges), held["pos"], "it carried on, not restarted")
 
+    def test_pausing_a_part_does_not_create_another(self):
+        self.site.data = DATA * 3
+        i = self.start_parts()
+        for n in (1, 3, 1):
+            self.e.set_part(i, n, paused=True)
+            time.sleep(0.6)
+            self.assertEqual([p["state"] for p in self.parts()].count("active"), 3)
+            self.e.set_part(i, n, paused=False)
+            self.until(lambda: [p["state"] for p in self.parts()] == ["active"] * 4, 2)
+        self.finish(i, DATA * 3)
+
+    def test_first_uses_idle_connections_straight_away(self):
+        self.site.data = DATA * 3
+        i = self.start_parts()
+        self.e.set_part(i, 0, paused=True)
+        time.sleep(0.6)
+        self.e.set_part(i, 3, first=True)
+        self.until(lambda: len(self.parts()) == 5, 2)
+        self.assertTrue(self.parts()[4]["first"])
+        self.e.set_part(i, 0, paused=False)
+        self.finish(i, DATA * 3)
+
+    def live(self):
+        return self.e.state()["items"][0]["connections"]
+
+    def test_change_connections_while_running(self):
+        self.site.data = DATA * 4
+        i = self.start_parts(4)
+        before = self.done_bytes(i)
+        self.e.set_connections(i, 10)
+        self.until(lambda: self.live() == 10, 3)
+        self.assertGreaterEqual(self.done_bytes(i), before)
+        self.e.set_connections(i, 2)
+        self.until(lambda: self.live() == 2, 3)
+        time.sleep(0.5)
+        self.assertEqual(self.live(), 2)
+        self.e.set_connections(i, 99)
+        self.assertEqual(self.e.items[i]["connections"], 16)
+        self.finish(i, DATA * 4)
+
+    def test_more_connections_than_the_server_allows(self):
+        self.site.data = DATA * 2
+        i = self.add("/limited-slow.bin", connections=2)
+        self.until(lambda: self.live() == 2)
+        self.e.set_connections(i, 8)
+        self.finish(i, DATA * 2)
+
+    def test_change_connections_while_paused(self):
+        self.site.data = DATA * 3
+        i = self.start_parts(3)
+        self.e.pause(i)
+        self.e.set_connections(i, 6)
+        self.e.resume(i)
+        self.until(lambda: self.live() == 6, 4)
+        for n in (1, 9, 2, 12, 3, 7) * 3:
+            self.e.set_connections(i, n)
+            time.sleep(0.03)
+        self.finish(i, DATA * 3)
+
     def test_resuming_the_download_resumes_every_part(self):
         i = self.start_parts()
         for n in range(4):
@@ -309,6 +368,7 @@ class Downloads(Base):
     def test_resumed_part_starts_even_when_connections_are_busy(self):
         self.site.data = DATA * 3
         i = self.start_parts()
+        self.e.set_part(i, 2, first=True)
         self.e.set_part(i, 1, paused=True)
         self.until(lambda: len(self.parts()) > 4, 5)      # its connection moved on
         held = self.parts()[1]

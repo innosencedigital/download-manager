@@ -18,13 +18,14 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 - `extension/`: Manifest V3 extension.
 - `.claude/skills/`: how to test Haul and how to change its interface.
 - `packaging/`: PyInstaller recipe, entry point and entitlements. New files the app needs at run time must be added to `datas` in `Haul.spec`.
+- `tools/ps5_speed_test.py`: stand-alone FTP upload test for `docs/PS5-UPLOAD-PLAN.md`. Not part of the app.
 - `tests/test_haul.py`: includes a test server that drops, limits and changes files.
 
 ## Rules that protect people's files
 
 - After `Runner.halt()` returns, nothing may write to the file. Writes happen under `Runner.lock`, after checking `stop`.
 - Lock order is `Engine.lock`, then `Runner.lock`. Never take them the other way round.
-- Never give a paused part to a worker. A download with only paused parts left becomes paused and gives up its slot.
+- Never give a paused part to a worker. A paused part keeps its connection's place (`_places_taken`), so pausing and resuming doesn't change the number of parts. A download with only paused parts left becomes paused and gives up its slot.
 - A runner may change its item only while `engine.runners[id] is self`. Otherwise it has been paused or replaced.
 - Resumed requests send `If-Range`, and the reply's offset and size are checked. Never join parts from two versions of a file.
 - Never overwrite an existing file. Use `_free_name`.

@@ -17,7 +17,7 @@ Status: to be built later, in this repository. Step 1 is written (`tools/ps5_spe
 
 ## Design
 
-- A Send to PS5 tab in Haul, with the transfer code in a new `haul/upload.py`. The queue, history, retry timing, speed display and parts view can be reused. The HTTP code can't.
+- A Send to PS5 tab in Download Manager, with the transfer code in a new `haul/upload.py`. The queue, history, retry timing, speed display and parts view can be reused. The HTTP code can't.
 - Send several files at once: start with 4 and adjust to the measured speed.
 - Keep connections open between files, create folders first, and mix large and small files.
 - Resume with SIZE, REST and STOR, sending the last few megabytes again for safety.
@@ -29,7 +29,7 @@ Status: to be built later, in this repository. Step 1 is written (`tools/ps5_spe
 1. Speed test script: one large file, then several files over 2, 4 and 8 connections, then 500 small files. It deletes only the files it made.
 2. Compare with FileZilla at 10 transfers. Stop here if the gain is under about 20%.
 3. Uploader with resume, tested against a fake FTP server.
-4. The tab in Haul.
+4. The tab in Download Manager.
 5. Splitting, only where the check passes.
 
 ## The setup

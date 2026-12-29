@@ -1,13 +1,34 @@
 <!doctype html>
-<html lang="en-GB"><meta charset="utf-8"><title>Haul</title>
-<style>
-:root { color-scheme: light dark; }
-body { width: 250px; margin: 14px; font: 13px/1.45 -apple-system, sans-serif; }
-p { margin: 0 0 12px; } label { display: block; margin-bottom: 10px; }
-input[type=number] { width: 58px; font: inherit; }
-</style>
-<p id="status" role="status">Checking for Haul</p>
-<label><input type="checkbox" id="enabled"> Send new downloads to Haul</label>
-<label>Leave files under <input type="number" id="minMB" min="0" step="1"> MB to the browser</label>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Download Manager</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <img src="icon.png" alt="" width="34" height="34">
+  <h1>Download Manager</h1>
+  <span id="status" class="wait" role="status">Checking</span>
+</header>
+<p id="message" hidden></p>
+<section id="live" hidden>
+  <div class="total"><b id="speed"></b><span id="count"></span></div>
+  <ul id="list"></ul>
+  <p id="more" hidden></p>
+</section>
+<section id="settings">
+  <label class="line" for="enabled">
+    <span>Catch new downloads<small id="hint"></small></span>
+    <input type="checkbox" id="enabled" role="switch" aria-describedby="hint">
+  </label>
+  <label class="line" for="minMB">
+    <span>Smallest file to catch<small>Smaller files stay in your browser</small></span>
+    <span class="unit"><input type="number" id="minMB" min="0" step="1"> MB</span>
+  </label>
+</section>
+<button type="button" id="show" hidden>Show Download Manager</button>
 <script src="popup.js"></script>
+</body>
 </html>

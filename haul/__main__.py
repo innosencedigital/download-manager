@@ -1,4 +1,4 @@
-"""Start Haul: python3 -m haul [--browser] [--no-open]"""
+"""Start Download Manager: python3 -m haul [--browser] [--no-open]"""
 import json
 import os
 import secrets
@@ -48,7 +48,7 @@ def fail(message):
     """Packaged apps have no terminal, so show start-up errors in a dialog."""
     if sys.platform == "darwin" and getattr(sys, "frozen", False):
         subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
-                        'display alert "Haul could not start" message (item 1 of argv)',
+                        'display alert "Download Manager could not start" message (item 1 of argv)',
                         "-e", "end run", message])
     sys.exit(message)
 
@@ -72,11 +72,11 @@ def already_running(token):
 
 
 def brand_mac_app():
-    """Show Haul's name and icon in the Dock instead of Python's."""
+    """Show Download Manager's name and icon in the Dock instead of Python's."""
     try:
         from AppKit import NSApplication, NSImage
         from Foundation import NSBundle
-        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = "Haul"
+        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = "Download Manager"
         icon = NSImage.alloc().initWithContentsOfFile_(os.path.join(WEB, "icon.png"))
         NSApplication.sharedApplication().setApplicationIconImage_(icon)
     except Exception as e:                       # cosmetic only
@@ -123,7 +123,7 @@ def match_title_bar(theme):
 
 
 def stay_responsive():
-    """Stop macOS slowing Haul down while its window is in the background."""
+    """Stop macOS slowing Download Manager down while its window is in the background."""
     try:
         from Foundation import NSActivityUserInitiatedAllowingIdleSystemSleep, NSProcessInfo
         return NSProcessInfo.processInfo().beginActivityWithOptions_reason_(
@@ -154,8 +154,8 @@ def main():
     try:
         server = make_server(engine, token, PORT, os.path.join(DATA, "extension"), show, on_theme)
     except OSError:
-        fail("Another program is using port %d, which Haul needs. Quit that program, "
-             "then open Haul again." % PORT)
+        fail("Another program is using port %d, which Download Manager needs. Quit that program, "
+             "then open Download Manager again." % PORT)
     write_extension(token)
     engine.start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -166,18 +166,18 @@ def main():
             try:
                 import webview
             except ImportError:
-                print("pywebview isn't installed, so Haul is opening in your browser.")
+                print("pywebview isn't installed, so Download Manager is opening in your browser.")
         if webview:
             if sys.platform == "darwin":
                 brand_mac_app()
                 accept_first_click()
                 match_title_bar(engine.settings["theme"])
                 activity = stay_responsive()     # noqa: F841 (lasts while referenced)
-            window.append(webview.create_window("Haul", url, width=960, height=680,
+            window.append(webview.create_window("Download Manager", url, width=960, height=680,
                                                 min_size=(560, 420)))
             webview.start()
         else:
-            print("Haul is running. Press Ctrl+C to quit.")
+            print("Download Manager is running. Press Ctrl+C to quit.")
             if "--no-open" not in sys.argv:
                 webbrowser.open(url)
             threading.Event().wait()

@@ -4,7 +4,7 @@ importScripts("config.js");
 const DEFAULTS = { enabled: true, minMB: 1 };
 
 async function haul(path, body, ms = 25000) {
-  if (!HAUL) throw new Error("Load the extension from the folder shown in Haul's Settings.");
+  if (!HAUL) throw new Error("Load the extension from the folder shown in Download Manager's Settings.");
   const res = await fetch(HAUL.base + "/api/" + path, {
     method: body ? "POST" : "GET",
     headers: { "X-Haul-Token": HAUL.token, "Content-Type": "application/json" },
@@ -28,11 +28,11 @@ async function headersFor(url, referrer) {
 function badge(text, title) {
   chrome.action.setBadgeText({ text });
   chrome.action.setTitle({ title });
-  setTimeout(() => { chrome.action.setBadgeText({ text: "" }); chrome.action.setTitle({ title: "Haul" }); }, 4000);
+  setTimeout(() => { chrome.action.setBadgeText({ text: "" }); chrome.action.setTitle({ title: "Download Manager" }); }, 4000);
 }
 
-// The browser's own download is paused while Haul checks the link. It is only
-// cancelled once Haul has accepted, so nothing is lost if Haul is closed.
+// The browser's own download is paused while Download Manager checks the link. It is only
+// cancelled once Download Manager has accepted, so nothing is lost if Download Manager is closed.
 chrome.downloads.onCreated.addListener(async item => {
   const { enabled, minMB } = await chrome.storage.local.get(DEFAULTS);
   const urls = [...new Set([item.url, item.finalUrl])].filter(u => /^https?:/.test(u || ""));
@@ -49,7 +49,7 @@ chrome.downloads.onCreated.addListener(async item => {
     } catch { continue; }
     await chrome.downloads.cancel(item.id).catch(() => {});
     await chrome.downloads.erase({ id: item.id }).catch(() => {});
-    badge("OK", "Sent to Haul");
+    badge("OK", "Sent to Download Manager");
     return;
   }
   chrome.downloads.resume(item.id).catch(() => {});
@@ -57,18 +57,22 @@ chrome.downloads.onCreated.addListener(async item => {
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => chrome.contextMenus.create(
-    { id: "send", title: "Download with Haul", contexts: ["link", "image", "video", "audio"] }));
+    { id: "send", title: "Send to Download Manager", contexts: ["link", "image", "video", "audio"] }));
 });
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const url = info.linkUrl || info.srcUrl;
   try {
     await haul("handoff", { url, mime: "text/html", headers: await headersFor(url, info.pageUrl) });
-    badge("OK", "Sent to Haul");
+    badge("OK", "Sent to Download Manager");
   } catch (e) {
-    badge("!", "Not sent: " + (e.message === "Failed to fetch" ? "open Haul first" : e.message));
+    badge("!", "Not sent: " + (e.message === "Failed to fetch" ? "open Download Manager first" : e.message));
   }
 });
+// The pop-up asks for "state" while it is open, and "show" brings the app forward.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg === "ping") haul("ping", null, 1500).then(() => reply("ok"), e => reply(HAUL ? "closed" : e.message));
+  const job = { state: () => haul("state", null, 1500), show: () => haul("show", {}, 1500) }[msg];
+  if (!job) return;
+  job().then(state => reply({ state }), e => reply(
+    HAUL && (e.name === "TypeError" || e.name === "TimeoutError") ? { closed: true } : { error: e.message }));
   return true;
 });

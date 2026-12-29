@@ -13,13 +13,14 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - [x] Queue with priorities, scheduled start and a shared speed limit
 - [x] Part-by-part view with speed, retry, pause, resume and "first"
 - [x] Change the number of connections while a download is running
+- [x] Rename a download, before, during or after
 - [x] Light, dark or same as macOS
 - [x] List of all downloads, with search, open and delete
 - [x] History that survives restarts
 - [x] Browser extension that falls back to the browser
 - [x] Automated tests
 - [x] Self-contained app and DMG build script
-- [x] A release on GitHub for each push to `main`: version number, DMG and notes
+- [x] A release on GitHub for each merged pull request marked `[major]`, `[minor]` or `[patch]`: version number, DMG and notes
 - [x] First run of `build.sh` and the app window on a real Mac
 - [ ] First run of `install.sh`
 - [ ] Extension checked in everyday Chrome on the Mac
@@ -34,7 +35,7 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 | PyInstaller for the app and DMG | People you share it with don't need Python |
 | Plain HTML and CSS, not React, shadcn/ui or Tailwind | Four screens don't justify a build step and extra packages to keep updated |
 | SQLite, saved once a second | A crash costs about a second of progress |
-| Extension pauses the browser's copy until Haul accepts | A failed hand-off never loses a download |
+| Extension pauses the browser's copy until Download Manager accepts | A failed hand-off never loses a download |
 | Stop keeps progress, Delete discards it | Only the button named Delete can lose anything |
 
 ## Still to check on a real Mac

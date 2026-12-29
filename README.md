@@ -1,17 +1,19 @@
-# Haul
+# Download Manager
 
 A download manager for macOS. It splits files into parts to download faster, keeps your place when you pause, quit or lose your connection, and can take over downloads from Chrome.
 
-![Haul's list of downloads](docs/screenshot.png)
+![Download Manager's list of downloads](docs/screenshot.png)
+
+It used to be called Haul. If you still have `Haul.app`, quit it and delete it: Download Manager uses the same settings, history and unfinished downloads.
 
 ## Try it first
 
 ```bash
-./dev.sh          # open Haul from the source code
+./dev.sh          # open Download Manager from the source code
 ./dev.sh test     # run the automated tests
 ```
 
-The first run creates a Python environment in `.venv`. This copy keeps its own settings and history in `.dev-data`, so it doesn't affect an installed Haul. If you want to test the browser extension with it, load the one from this copy's Settings.
+The first run creates a Python environment in `.venv`. This copy keeps its own settings and history in `.dev-data`, so it doesn't affect an installed Download Manager. If you want to test the browser extension with it, load the one from this copy's Settings.
 
 ## Install it for yourself
 
@@ -21,15 +23,24 @@ You need Python 3.9 or later to build it. The one from [python.org](https://www.
 ./install.sh
 ```
 
-This builds `Haul.app`, puts it in the Applications folder inside your home folder and opens it. macOS will ask to let it use your Downloads folder. To update after changing the code, quit Haul and run the script again.
+This builds `Download Manager.app`, puts it in the Applications folder inside your home folder and opens it. macOS will ask to let it use your Downloads folder. To update after changing the code, quit Download Manager and run the script again.
 
 ## Releases
 
-Each push to `main` that changes the app publishes a new release on GitHub. It takes a few minutes. GitHub runs the tests, builds the DMG for Apple silicon and lists what changed. If a test fails, nothing is published. Changes to the documents alone don't make a release.
+Merging a pull request into `main` publishes a release on GitHub if its title says which part of the version number goes up:
 
-- **Version number:** `VERSION` holds the first two numbers, and the third goes up by itself: 1.0.0, 1.0.1, 1.0.2. For a bigger update, change `VERSION` to `1.1` and the next release is 1.1.0.
-- **Release notes:** they come from your commit messages since the last release. The first line becomes a heading and the lines below it become the details, so write them for the people who use Haul.
-- **Release without a push:** on GitHub, open Actions, Release, and choose Run workflow.
+| In the title | Use it for | From 1.2.3 to |
+| --- | --- | --- |
+| `[major]` | A big change to how Download Manager works | 2.0.0 |
+| `[minor]` | A new feature | 1.3.0 |
+| `[patch]` | A fix or small change | 1.2.4 |
+
+For example: `Rename downloads [minor]`. Without one of these, nothing is published. Pushing straight to `main` doesn't publish anything either.
+
+GitHub runs the tests, builds the DMG for Apple silicon and lists what changed. It takes a few minutes. If a test fails, nothing is published.
+
+- **Release notes:** they come from the commit messages since the last release. The first line becomes a heading and the lines below it become the details, so write them for the people who use Download Manager.
+- **Forgot the title?** On GitHub, open Actions, Release, choose Run workflow and pick major, minor or patch.
 
 ## Share it
 
@@ -39,13 +50,13 @@ Send the DMG from a release, or build one yourself:
 ./build.sh
 ```
 
-This makes `dist/Haul-1.0-arm64.dmg` (or `x86_64` on an Intel Mac). The app inside is complete, so the other person doesn't need Python. They open the DMG and drag Haul to Applications.
+This makes a DMG in `dist`, such as `Download-Manager-1.0.0-arm64.dmg` (or `x86_64` on an Intel Mac). The app inside is complete, so the other person doesn't need Python. They open the DMG and drag Download Manager to Applications.
 
 - **Which Macs:** a DMG works on the type of Mac that built it, Apple silicon or Intel. The script prints the oldest macOS version it supports.
 - **The security warning:** unless the app is notarised by Apple, macOS blocks it the first time. The other person tries to open it once, then goes to System Settings, Privacy & Security, and clicks Open Anyway.
 - **Removing the warning:** join the Apple Developer Program (99 USD a year), then set the two values described at the top of `build.sh`. The script signs and notarises the DMG for you.
 
-Nothing of yours goes into the DMG. Each person gets their own settings, history and private token when they first open Haul.
+Nothing of yours goes into the DMG. Each person gets their own settings, history and private token when they first open Download Manager.
 
 ## Buttons
 
@@ -55,9 +66,10 @@ Nothing of yours goes into the DMG. Each person gets their own settings, history
 | Stop | Keeps your progress, but **Resume all** leaves it alone. |
 | Resume | Carries on from where it left off. |
 | Delete | Unfinished: removes it and its partial file. Finished: removes the entry, and moves the file to the Bin only if you choose that. |
+| Rename | Changes the name, even while downloading. The extension is added if you leave it off. If the download has finished, the file itself is renamed. |
 | Open | Opens the finished file. |
 
-**Show parts** opens a view of each connection: how much of its part has arrived, its speed and any problem. If a part fails, the others carry on and Haul tries it again when a connection is free. **Retry** tries it straight away.
+**Show parts** opens a view of each connection: how much of its part has arrived, its speed and any problem. If a part fails, the others carry on and Download Manager tries it again when a connection is free. **Retry** tries it straight away.
 
 You can also control each part:
 
@@ -72,18 +84,43 @@ The **connections** menu on each download changes how many it uses, from 1 to 16
 
 The sun or moon button in the top right switches between light and dark. **Settings, Appearance** can also follow macOS.
 
+Your Mac stays awake while something is downloading. To change that, turn off **Settings, Keep Mac awake while downloading**.
+
 ## Browser extension
 
-Works in Chrome, Edge, Brave and Arc. Open Haul once, then follow the steps in **Settings**. Load the extension from the folder Haul shows you, not from this repository: Haul's copy has the private token it needs to connect.
+Works in Chrome, Edge, Brave and Arc. Open Download Manager once, then follow the steps in **Settings**. Load the extension from the folder Download Manager shows you, not from this repository: Download Manager's copy has the private token it needs to connect.
 
-If Haul is closed, or can't fetch the same file, the browser carries on with the download itself. The extension sends Haul the site's cookies so that downloads behind a sign-in work. They go only to the app on your Mac, and are erased from its database when the download finishes or is deleted.
+If Download Manager is closed, or can't fetch the same file, the browser carries on with the download itself. The extension sends Download Manager the site's cookies so that downloads behind a sign-in work. They go only to the app on your Mac, and are erased from its database when the download finishes or is deleted.
+
+## Permissions
+
+The Mac app:
+
+| Permission | Why |
+| --- | --- |
+| Downloads folder | To save your files. macOS also asks if you choose another protected place, such as Desktop, Documents or an external drive. |
+| Notifications | To tell you when a download finishes. macOS lists these under Script Editor, not Download Manager. Optional. |
+| Local network | Only if you download from another device on your own network. Newer versions of macOS ask the first time. |
+
+It doesn't need your administrator password, camera, microphone, contacts, location, screen recording, accessibility or full disk access. Keeping your Mac awake needs no permission.
+
+The browser extension:
+
+| Permission | Why |
+| --- | --- |
+| Downloads | To pass new downloads to the app and cancel the browser's copy. |
+| Cookies, on all sites | So that downloads behind a sign-in work. They go only to the app on your Mac. |
+| Right-click menu | To add **Send to Download Manager**. |
+| Storage | To remember the extension's own settings. |
+
+Because it covers all sites, the browser warns that the extension can read and change your data on every website. It doesn't read or change any pages, and it doesn't run in private windows.
 
 ## Limits
 
-- Haul has to be open for downloads and scheduled starts to run. Closing the window quits it, and it carries on when you open it again.
-- Some servers can't resume. Haul says so on the download, and pausing one of those starts it again from zero.
+- Download Manager has to be open for downloads and scheduled starts to run. Closing the window quits it, and it carries on when you open it again.
+- Some servers can't resume. Download Manager says so on the download, and pausing one of those starts it again from zero.
 - It downloads ordinary web files. It doesn't do torrents or save streaming video.
 
 ## Your data
 
-Settings and history are in `~/Library/Application Support/Haul`. To uninstall, delete that folder and `~/Applications/Haul.app`.
+Settings and history are in `~/Library/Application Support/Haul`, the app's old name. To uninstall, delete that folder and Download Manager from your Applications folder (`./install.sh` uses the one inside your home folder).

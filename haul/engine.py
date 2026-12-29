@@ -40,6 +40,7 @@ DEFAULTS = {
     "connections": 8,
     "speed_limit_kb": 0,
     "theme": "system",
+    "keep_awake": True,
 }
 THEMES = ("system", "light", "dark")
 LIMITS = {"max_parallel": (1, 10), "connections": (1, 16),
@@ -156,6 +157,11 @@ def safe_name(name):
         stem, ext = name, ""
     stem = stem.encode()[:200].decode("utf-8", "ignore").strip()
     return (stem + ext) if stem else "download" + ext
+
+
+def split_ext(name):
+    stem, ext = os.path.splitext(name)
+    return (stem[:-4], ".tar" + ext) if stem.endswith(".tar") else (stem, ext)
 
 
 def probe(url, headers=None, timeout=TIMEOUT):
@@ -725,7 +731,7 @@ class Engine:
                 self.runners[it["id"]] = r
                 self._save(it)
                 r.start()
-            self._keep_awake(bool(self.runners))
+            self._keep_awake(bool(self.runners) and self.settings["keep_awake"])
 
     def _keep_awake(self, on):
         """Stop the Mac going to sleep while something is downloading."""
@@ -765,12 +771,21 @@ class Engine:
             it["part"] = os.path.join(it["folder"], it["name"] + PART_SUFFIX)
             self._save(it)
 
+    def _names_in_use(self, it):
+        """Lower-case names that other unfinished downloads in the same folder hold.
+
+        A renamed download keeps its part file, so that file's old name is held too.
+        Otherwise a new download could be given the same part file and ruin both.
+        """
+        others = [i for i in self.items.values()
+                  if i is not it and i["status"] in UNFINISHED and i["folder"] == it["folder"]]
+        parts = {os.path.basename(i["part"])[:-len(PART_SUFFIX)].lower()
+                 for i in others if i.get("part")}
+        return parts | {i["name"].lower() for i in others}
+
     def _free_name(self, it):
-        taken = {i["name"].lower() for i in self.items.values()
-                 if i is not it and i["status"] in UNFINISHED and i["folder"] == it["folder"]}
-        stem, ext = os.path.splitext(it["name"])
-        if stem.endswith(".tar"):
-            stem, ext = stem[:-4], ".tar" + ext
+        taken = self._names_in_use(it)
+        stem, ext = split_ext(it["name"])
         name, n = it["name"], 1
         while name.lower() in taken or os.path.exists(os.path.join(it["folder"], name)):
             n += 1
@@ -827,7 +842,7 @@ class Engine:
     def _mark_downloaded(it):
         """Tag the file as web content so macOS checks apps before opening them."""
         if sys.platform == "darwin":
-            tag = "0081;%x;Haul;" % int(time.time())
+            tag = "0081;%x;Download Manager;" % int(time.time())
             subprocess.run(["/usr/bin/xattr", "-w", "com.apple.quarantine", tag, it["path"]],
                            stderr=subprocess.DEVNULL)
 
@@ -971,6 +986,35 @@ class Engine:
                 r.set_connections(it["connections"])
             self._save(it)
 
+    def rename(self, item_id, name):
+        """Rename a download, running or not. If it has finished, its file is renamed."""
+        if not str(name or "").strip():
+            raise Fatal("Type a name first.")
+        with self.lock:
+            it = self.get(item_id)
+            new = safe_name(str(name))
+            if not split_ext(new)[1]:
+                new = safe_name(new + split_ext(it["name"])[1])
+            if new == it["name"]:
+                return
+            finished = it["status"] == "completed"
+            if finished and not (it["path"] and os.path.exists(it["path"])):
+                raise Fatal("The file has been moved or deleted.")
+            target = os.path.join(it["folder"], new)
+            # Changing only capitals finds the file itself, which is fine.
+            clash = os.path.lexists(target) and not (
+                finished and os.path.exists(target) and os.path.samefile(target, it["path"]))
+            if clash or new.lower() in self._names_in_use(it):
+                raise Fatal("That folder already has a file called %s. Choose another name." % new)
+            if finished:
+                try:
+                    os.rename(it["path"], target)
+                except OSError as e:
+                    raise Fatal("Couldn't rename the file: %s" % e.strerror)
+                it["path"] = target
+            it.update(name=new, named=True)
+            self._save(it)
+
     def set_priority(self, item_id, value):
         with self.lock:
             it = self.get(item_id)
@@ -1007,6 +1051,10 @@ class Engine:
                 elif k == "theme":
                     if v not in THEMES:
                         raise Fatal("Choose system, light or dark.")
+                    new[k] = v
+                elif k == "keep_awake":
+                    if not isinstance(v, bool):
+                        raise Fatal("Choose on or off.")
                     new[k] = v
                 elif k == "folder":
                     path = os.path.abspath(os.path.expanduser(str(v)))

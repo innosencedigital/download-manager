@@ -222,11 +222,13 @@ class Downloads(Base):
         i = self.add("/slow.bin")
         self.until(lambda: self.done_bytes(i) > 3_000_000)
         self.e.close()
+        places = {pos for _, pos, end in self.e.items[i]["segments"] if pos < end}
         self.site.ranges.clear()
         self.e = self.boot()
         self.assertGreater(self.done_bytes(i), 2_900_000)
         self.finish(i)
-        self.assertNotIn(0, self.site.ranges)
+        # A part that had no data yet starts at its beginning, which can be byte 0.
+        self.assertLessEqual(places, set(self.site.ranges), "every part carried on from its place")
 
     def test_dropped_connections(self):
         self.finish(self.add("/flaky.bin"))
@@ -467,6 +469,19 @@ class Queue(Base):
         for i in ids:
             self.finish(i)
 
+    def test_keep_awake_can_be_turned_off(self):
+        asked = []
+        self.e._keep_awake = asked.append
+        i = self.add("/slow.bin")
+        self.until(lambda: self.running() == 1 and asked and asked[-1])
+        self.e.update_settings({"keep_awake": False})
+        self.until(lambda: not asked[-1])
+        self.assertEqual(self.running(), 1, "the download carries on")
+        self.assertRaises(eng.Fatal, self.e.update_settings, {"keep_awake": "no"})
+        self.e.update_settings({"keep_awake": True})
+        self.until(lambda: asked[-1])
+        self.finish(i)
+
     def test_priority(self):
         self.e.update_settings({"max_parallel": 1})
         first = self.add("/slow.bin")
@@ -507,6 +522,69 @@ class Queue(Base):
         self.e.delete(j)
         time.sleep(0.3)
         self.assertEqual(os.listdir(self.out), ["file.bin"], "partial file must go")
+
+
+class Rename(Base):
+    def test_while_downloading(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 1_000_000)
+        self.e.rename(i, "holiday/video")
+        self.assertEqual(self.e.items[i]["name"], "holiday_video.bin")
+        self.assertEqual(self.status(i), "downloading")
+        # A new download with the old name must not be given the first one's part file.
+        j = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(j) > 0)
+        self.assertNotEqual(self.e.items[i]["part"], self.e.items[j]["part"])
+        self.finish(i)
+        self.finish(j)
+        self.assertEqual(sorted(os.listdir(self.out)), ["holiday_video.bin", "slow (2).bin"])
+
+    def test_before_the_start_and_across_a_restart(self):
+        i = self.add("/named", start_at=time.time() + 3600)
+        self.e.rename(i, "mine.zip")
+        self.e.close()
+        self.e = self.boot()
+        self.e.resume(i)
+        self.finish(i)
+        self.assertEqual(os.listdir(self.out), ["mine.zip"])
+
+    def test_paused_then_resumed(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 1_000_000)
+        self.e.pause(i)
+        kept = self.done_bytes(i)
+        self.e.rename(i, "later.bin")
+        self.assertEqual(self.done_bytes(i), kept)
+        self.e.resume(i)
+        self.finish(i)
+        self.assertEqual(os.listdir(self.out), ["later.bin"])
+
+    def test_file_that_appears_while_downloading_is_kept(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 1_000_000)
+        self.e.rename(i, "film.bin")
+        with open(os.path.join(self.out, "film.bin"), "w") as f:
+            f.write("mine")
+        self.finish(i)
+        self.assertEqual(self.e.items[i]["name"], "film (2).bin")
+        with open(os.path.join(self.out, "film.bin")) as f:
+            self.assertEqual(f.read(), "mine")
+
+    def test_finished_file_and_clashes(self):
+        i = self.add("/file.bin")
+        self.finish(i)
+        with open(os.path.join(self.out, "other.bin"), "w") as f:
+            f.write("mine")
+        for bad in ("other.bin", "other", "", "   ", None):
+            self.assertRaises(eng.Fatal, self.e.rename, i, bad)
+        self.e.rename(i, "File.bin")
+        self.e.rename(i, "new.bin")
+        self.finish(i)
+        self.assertEqual(sorted(os.listdir(self.out)), ["new.bin", "other.bin"])
+        with open(os.path.join(self.out, "other.bin")) as f:
+            self.assertEqual(f.read(), "mine")
+        os.unlink(os.path.join(self.out, "new.bin"))
+        self.assertRaises(eng.Fatal, self.e.rename, i, "gone.bin")
 
 
 class Api(Base):
@@ -553,6 +631,13 @@ class Api(Base):
         self.e.close()
         self.e = self.boot()
         self.assertEqual(self.e.settings["theme"], "dark")
+
+    def test_rename(self):
+        i = self.add("/file.bin")
+        self.finish(i)
+        self.assertEqual(self.call("/api/item/%s/rename" % i, {"name": "a.bin"})[0], 200)
+        self.assertEqual(self.call("/api/item/%s/rename" % i, {"name": ""})[0], 400)
+        self.assertEqual(os.listdir(self.out), ["a.bin"])
 
     def test_handoff(self):
         good = {"url": self.site.base + "/file.bin", "size": len(DATA), "mime": "x/y",

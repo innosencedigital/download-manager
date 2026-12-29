@@ -1,6 +1,8 @@
-# Haul
+# Download Manager
 
 macOS download manager. Python standard library engine, local web UI in a pywebview window, Chrome extension. See `docs/PLAN.md` for status and decisions.
+
+The app used to be called Haul. Use Download Manager in anything people see. Keep `haul` where it is internal: the `haul` package, `HAUL_` variables, the `X-Haul-Token` header, the `.haulpart` ending, the bundle id `local.haul.app` and the data folder `~/Library/Application Support/Haul`. Changing those would lose people's downloads or break their extension.
 
 ## Commands
 
@@ -9,17 +11,22 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 - Install it on this Mac: `./install.sh`
 - Build a DMG to share: `./build.sh` (output in `dist/`, Mac only)
 
+## Getting changes into `main`
+
+- Never push to `main`. Work on a branch and raise a pull request for the owner to merge.
+- Put `[major]`, `[minor]` or `[patch]` in the pull request's title only if merging it should publish a release.
+
 ## Layout
 
 - `haul/engine.py`: queue, transfers, SQLite storage. No UI code here.
 - `haul/server.py`: API on 127.0.0.1, plus the macOS open and reveal calls.
 - `haul/__main__.py`: start-up, window, token, writes the extension's `config.js`.
 - `haul/web/`: the interface. `theme.js` picks light or dark before the page is drawn. Plain HTML, CSS and JS with no build step.
-- `extension/`: Manifest V3 extension.
-- `.claude/skills/`: how to test Haul and how to change its interface.
-- `packaging/`: PyInstaller recipe, entry point and entitlements. New files the app needs at run time must be added to `datas` in `Haul.spec`.
+- `extension/`: Manifest V3 extension. Its pop-up repeats the colours from `haul/web/style.css`, so change both.
+- `.claude/skills/`: how to test Download Manager and how to change its interface.
+- `packaging/`: PyInstaller recipe, entry point, entitlements and the icon. To change the icon, edit `icon.svg` and run `.venv/bin/python packaging/make_icons.py`. New files the app needs at run time must be added to `datas` in `Haul.spec`.
 - `tools/ps5_speed_test.py`: stand-alone FTP upload test for `docs/PS5-UPLOAD-PLAN.md`. Not part of the app.
-- `.github/workflows/release.yml`: tests, builds and publishes a release on each push to `main` that changes the app. `packaging/release.py` picks the version (`VERSION` plus a third number) and writes the notes from commit messages, so write those for people who use Haul: a short title, then `- ` details.
+- `.github/workflows/release.yml`: when a pull request into `main` is merged with `[major]`, `[minor]` or `[patch]` in its title, tests, builds and publishes a release. Direct pushes publish nothing. `packaging/release.py` picks the version from the newest `v` tag and writes the notes from commit messages, so write those for people who use Download Manager: a short title, then `- ` details.
 - `tests/test_haul.py`: includes a test server that drops, limits and changes files.
 
 ## Rules that protect people's files
@@ -30,6 +37,7 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 - A runner may change its item only while `engine.runners[id] is self`. Otherwise it has been paused or replaced.
 - Resumed requests send `If-Range`, and the reply's offset and size are checked. Never join parts from two versions of a file.
 - Never overwrite an existing file. Use `_free_name`.
+- Renaming an unfinished download changes only its name, never its part file. `_names_in_use` keeps other downloads off that part file.
 - Deleting a finished download keeps its file unless the person chose the Bin.
 
 ## Rules that keep the window reliable
@@ -47,7 +55,7 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 
 ## Style
 
-- Colours live at the top of `haul/web/style.css`, once for light and once for dark. Each kind of detail keeps one colour everywhere: size blue, speed green, time left amber, time elapsed violet. Each state sets `--tone`: downloading teal, paused amber, failed red, finished green, scheduled violet.
+- Colours live at the top of `haul/web/style.css`, once for light and once for dark. Each kind of detail keeps one colour everywhere: size blue, speed green, time left amber, time elapsed violet. Each state sets `--tone`: downloading the accent (`--water`: teal in light, blue in dark), paused amber, failed red, finished green, scheduled violet.
 - Text and label colours need a contrast of at least 4.5 to 1 in both themes.
 - Support Python 3.9: no `match`, no `X | None` annotations.
 - The engine and server use the standard library only (`certifi` is optional).

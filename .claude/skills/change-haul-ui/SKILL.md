@@ -1,9 +1,9 @@
 ---
 name: change-haul-ui
-description: Change how Haul's window looks or behaves, including wording, colours, buttons, tabs and settings.
+description: Change how Download Manager's window looks or behaves, including wording, colours, buttons, tabs and settings.
 ---
 
-# Change Haul's interface
+# Change Download Manager's interface
 
 - Files are in `haul/web/`. There is no build step: edit, then reload.
 - Colours are the variables at the top of `style.css`. Set both the light and the dark value.

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Works out the next version number and writes the release notes.
 
-    python3 packaging/release.py version          print the next version, such as 1.0.3
-    python3 packaging/release.py notes 1.0.3 APP  print the notes for it, for the built APP
+    python3 packaging/release.py version minor    print the next version, such as 1.1.0
+    python3 packaging/release.py notes 1.1.0 APP  print the notes for it, for the built APP
 
-VERSION holds the first two numbers. The third goes up by one with each release.
+The next version follows the newest release. From 1.2.3, major gives 2.0.0, minor
+gives 1.3.0 and patch gives 1.2.4.
 Nothing is printed by "version" if the current commit has already been released.
 """
 import os
@@ -14,6 +15,8 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BUMPS = ("major", "minor", "patch")
+TAG = re.compile(r"\s*\[(%s)\]" % "|".join(BUMPS), re.I)
 TRAILER = re.compile(r"^(co-authored-by|signed-off-by):|generated with \[claude code\]", re.I)
 
 
@@ -29,19 +32,15 @@ def releases(root, *args):
     return sorted(tuple(int(n) for n in m.groups()) for m in found if m)
 
 
-def next_version(root):
+def next_version(root, bump):
     if releases(root, "--points-at", "HEAD"):
         return ""
-    with open(os.path.join(root, "VERSION")) as f:
-        text = f.read().strip()
-    if not re.fullmatch(r"\d+\.\d+", text):
-        sys.exit("VERSION should hold two numbers, such as 1.0. It holds: %s" % text)
-    series = tuple(int(n) for n in text.split("."))
     done = releases(root)
-    if done and series < done[-1][:2]:
-        sys.exit("VERSION is %s, but %d.%d.%d has already been released." % ((text,) + done[-1]))
-    last = [v[2] for v in done if v[:2] == series]
-    return "%d.%d.%d" % (series + (last[-1] + 1 if last else 0,))
+    if not done:
+        return "1.0.0"
+    major, minor, patch = done[-1]
+    return "%d.%d.%d" % {"major": (major + 1, 0, 0), "minor": (major, minor + 1, 0),
+                         "patch": (major, minor, patch + 1)}[bump]
 
 
 def changes(root):
@@ -52,14 +51,15 @@ def changes(root):
     for entry in git(root, "log", "--no-merges", "--format=%s%n%b%x00", *span).split("\0"):
         lines = [x.rstrip() for x in entry.strip().splitlines() if not TRAILER.search(x)]
         if lines:
-            out.append(("### %s\n\n%s" % (lines[0], "\n".join(lines[1:]).strip())).strip())
+            title = TAG.sub("", lines[0]).strip()
+            out.append(("### %s\n\n%s" % (title, "\n".join(lines[1:]).strip())).strip())
     return "\n\n".join(out) or "No code changes since the last release."
 
 
 def notes(root, version, oldest_macos, notarised):
     text = "## What's new\n\n%s\n\n## Install\n\n" % changes(root)
-    text += ("Download `Haul-%s-arm64.dmg` below, open it and drag Haul to Applications. "
-             "If you're updating, quit Haul first. Your downloads and settings are kept.\n\n"
+    text += ("Download `Download-Manager-%s-arm64.dmg` below, open it and drag Download Manager to Applications. "
+             "If you're updating, quit Download Manager first. Your downloads and settings are kept.\n\n"
              "Works on Macs with Apple silicon (M1 or later) and macOS %s or later.\n"
              % (version, oldest_macos))
     if not notarised:
@@ -69,8 +69,8 @@ def notes(root, version, oldest_macos, notarised):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["version"]:
-        print(next_version(ROOT))
+    if len(sys.argv) == 3 and sys.argv[1] == "version" and sys.argv[2] in BUMPS:
+        print(next_version(ROOT, sys.argv[2]))
     elif len(sys.argv) == 4 and sys.argv[1] == "notes":
         with open(os.path.join(sys.argv[3], "Contents", "Info.plist"), "rb") as f:
             info = plistlib.load(f)

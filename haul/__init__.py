@@ -1,1 +1,1 @@
-"""Haul, a download manager for macOS."""
+"""Download Manager, a download manager for macOS."""

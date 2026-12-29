@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" data-choice="system">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Haul</title>
 <link rel="icon" href="/icon.png">
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -36,6 +37,7 @@
       <output id="parallel">3</output>
       <button type="button" id="plus" aria-label="More">+</button>
     </div>
+    <button type="button" id="theme"></button>
   </nav>
 </header>
 
@@ -70,6 +72,10 @@
       <div class="inline"><input type="number" id="s-limit" min="0" step="0.1"><span>MB per second, for all downloads together. 0 means no limit.</span></div>
     </div>
     <div class="field">
+      <label for="s-theme">Appearance</label>
+      <select id="s-theme"><option value="system">Same as macOS</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    </div>
+    <div class="field">
       <h2>Browser extension</h2>
       <p>Works in Chrome, Edge, Brave and Arc. Set it up once:</p>
       <ol>
@@ -83,7 +89,7 @@
 </main>
 
 <footer>
-  <span id="total" role="status"></span>
+  <span id="total"></span>
   <span>
     <button type="button" class="quiet" id="pause-all">Pause all</button>
     <button type="button" class="quiet" id="resume-all">Resume all</button>

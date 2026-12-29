@@ -13,6 +13,7 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - [x] Queue with priorities, scheduled start and a shared speed limit
 - [x] Part-by-part view with speed, retry, pause, resume and "first"
 - [x] Change the number of connections while a download is running
+- [x] Light, dark or same as macOS
 - [x] List of all downloads, with search, open and delete
 - [x] History that survives restarts
 - [x] Browser extension that falls back to the browser
@@ -29,10 +30,16 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 | Threads, not asyncio | At most 160 connections, and the standard library is enough |
 | Split the largest remaining part when a connection is free | One slow connection doesn't hold up the end of a file |
 | PyInstaller for the app and DMG | People you share it with don't need Python |
-| Plain HTML, not React or shadcn/ui | Four screens don't justify a build step and extra packages to keep updated |
+| Plain HTML and CSS, not React, shadcn/ui or Tailwind | Four screens don't justify a build step and extra packages to keep updated |
 | SQLite, saved once a second | A crash costs about a second of progress |
 | Extension pauses the browser's copy until Haul accepts | A failed hand-off never loses a download |
 | Stop keeps progress, Delete discards it | Only the button named Delete can lose anything |
+
+## Still to check on a real Mac
+
+- The first click on Resume after switching to another app
+- `install.sh` and `build.sh`
+- `tools/ps5_speed_test.py` against the PS5
 
 ## Ideas for later
 

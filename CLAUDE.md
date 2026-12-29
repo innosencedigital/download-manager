@@ -14,7 +14,7 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 - `haul/engine.py`: queue, transfers, SQLite storage. No UI code here.
 - `haul/server.py`: API on 127.0.0.1, plus the macOS open and reveal calls.
 - `haul/__main__.py`: start-up, window, token, writes the extension's `config.js`.
-- `haul/web/`: the interface. Plain HTML, CSS and JS with no build step.
+- `haul/web/`: the interface. `theme.js` picks light or dark before the page is drawn. Plain HTML, CSS and JS with no build step.
 - `extension/`: Manifest V3 extension.
 - `.claude/skills/`: how to test Haul and how to change its interface.
 - `packaging/`: PyInstaller recipe, entry point and entitlements. New files the app needs at run time must be added to `datas` in `Haul.spec`.
@@ -46,6 +46,8 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 
 ## Style
 
+- Colours live at the top of `haul/web/style.css`, once for light and once for dark. Each kind of detail keeps one colour everywhere: size blue, speed green, time left amber, time elapsed violet. Each state sets `--tone`: downloading teal, paused amber, failed red, finished green, scheduled violet.
+- Text and label colours need a contrast of at least 4.5 to 1 in both themes.
 - Support Python 3.9: no `match`, no `X | None` annotations.
 - The engine and server use the standard library only (`certifi` is optional).
 - British spelling and sentence case in the interface. Errors say what happened and what to do.

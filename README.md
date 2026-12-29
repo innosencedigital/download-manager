@@ -56,9 +56,11 @@ You can also control each part:
 
 **Time elapsed** counts only the time spent downloading, so pauses and waiting are left out. History shows the total for each finished file.
 
-The **connections** menu on each download changes how many it uses, from 1 to 16, even while it is running. More connections help when the server limits the speed of each one. They don't help when your own internet connection is the limit, and some servers refuse extra ones.
+The **connections** menu on each download changes how many it uses, from 1 to 16, even while it is running. More connections help when the server limits the speed of each one. They don't help when your own internet connection is the limit, and some servers refuse extra ones. If you lower the number, the parts already started stay as they are, because each one holds downloaded data. The extra ones are folded into one line and start as others finish.
 
 **Parallel downloads** in the top right sets how many files download at once (1 to 10). **Options** sets a start time, priority, folder and number of connections for new downloads.
+
+The sun or moon button in the top right switches between light and dark. **Settings, Appearance** can also follow macOS.
 
 ## Browser extension
 

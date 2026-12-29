@@ -39,7 +39,9 @@ DEFAULTS = {
     "max_parallel": 3,
     "connections": 8,
     "speed_limit_kb": 0,
+    "theme": "system",
 }
+THEMES = ("system", "light", "dark")
 LIMITS = {"max_parallel": (1, 10), "connections": (1, 16),
           "speed_limit_kb": (0, 10_000_000)}
 
@@ -1002,6 +1004,10 @@ class Engine:
                 if k in LIMITS:
                     lo, hi = LIMITS[k]
                     new[k] = min(hi, max(lo, int(v)))
+                elif k == "theme":
+                    if v not in THEMES:
+                        raise Fatal("Choose system, light or dark.")
+                    new[k] = v
                 elif k == "folder":
                     path = os.path.abspath(os.path.expanduser(str(v)))
                     if not os.path.isdir(path):

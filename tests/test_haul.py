@@ -544,6 +544,16 @@ class Api(Base):
         self.assertEqual(self.call("/../engine.py")[0], 404)
         self.assertEqual(self.call("/api/add", {"urls": ["file:///etc/passwd"]})[0], 400)
 
+    def test_theme_is_saved_and_in_the_page(self):
+        self.assertIn(b'data-choice="system"', self.call("/")[1])
+        self.assertEqual(self.call("/api/settings", {"theme": "purple"})[0], 400)
+        self.assertEqual(self.call("/api/settings", {"theme": "dark"})[0], 200)
+        self.assertIn(b'data-choice="dark"', self.call("/")[1])
+        self.assertEqual(self.call("/theme.js")[0], 200)
+        self.e.close()
+        self.e = self.boot()
+        self.assertEqual(self.e.settings["theme"], "dark")
+
     def test_handoff(self):
         good = {"url": self.site.base + "/file.bin", "size": len(DATA), "mime": "x/y",
                 "headers": {"Cookie": "a=1", "Host": "evil"}}

@@ -54,27 +54,31 @@ function elapsed(s) {
 const when = t => new Date(t * 1000).toLocaleString("en-GB",
   { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
+// Each fact is [kind, value, rest]. The kind sets its colour and icon; the value is bold.
 function facts(d) {
-  const spent = d.seconds >= 1 ? elapsed(d.seconds) + " elapsed" : "";
-  const amount = d.size ? size(d.done) + " of " + size(d.size)
-    : d.done ? size(d.done) + " so far" : "";
-  const pct = d.size ? Math.floor(d.done / d.size * 100) + "%" : "";
+  const pct = d.size && ["pct", Math.floor(d.done / d.size * 100) + "%"];
+  const amount = d.size ? ["size", size(d.done), "of " + size(d.size)]
+    : d.done > 0 && ["size", size(d.done), "so far"];
+  const spent = d.seconds >= 1 && ["elapsed", elapsed(d.seconds), "elapsed"];
   const held = d.parts.filter(p => p.state === "paused").length;
-  const parked = held && held + (held === 1 ? " part paused" : " parts paused");
+  const parked = held > 0 && ["hold", held, held === 1 ? "part paused" : "parts paused"];
+  const chip = text => ["status", text], note = text => ["note", "", text];
   switch (d.status) {
     case "downloading": {
-      if (!d.known) return ["Connecting", d.error];
-      const left = d.size && d.speed > 0 ? span((d.size - d.done) / d.speed) + " left" : "";
-      return [pct || "Downloading", amount, size(Math.round(d.speed)) + "/s", left, spent,
-        d.connections < d.limit && d.connections + " of " + d.limit + " connected", parked, d.error && "Reconnecting", !d.resumable && "Pausing will start this file again from zero"];
+      if (!d.known) return [chip("Connecting"), d.error && note(d.error)];
+      return [chip(d.error ? "Reconnecting" : "Downloading"), pct, amount,
+        ["speed", size(Math.round(d.speed)) + "/s"],
+        d.size && d.speed > 0 && ["left", span((d.size - d.done) / d.speed), "left"], spent,
+        d.connections < d.limit && ["links", d.connections, "of " + d.limit + " connected"], parked,
+        !d.resumable && note("Pausing will start this file again from zero")];
     }
     case "stopped":
-    case "paused": return [d.status === "paused" ? "Paused" : "Stopped", pct, amount, spent, parked,
-      d.known && !d.resumable && "This server can't resume, so it will start again from zero"];
-    case "scheduled": return ["Starts " + when(d.start_at), amount];
-    case "retrying": return ["Connection lost, trying again at " + when(d.retry_at), pct, amount, spent];
-    case "error": return [d.error, pct, amount, spent];
-    default: return ["Waiting for a free slot", pct, amount, spent];
+    case "paused": return [chip(d.status === "paused" ? "Paused" : "Stopped"), pct, amount, spent, parked,
+      d.known && !d.resumable && note("This server can't resume, so it will start again from zero")];
+    case "scheduled": return [chip("Scheduled"), ["left", when(d.start_at)], amount];
+    case "retrying": return [chip("Connection lost"), ["left", when(d.retry_at), "next try"], pct, amount, spent];
+    case "error": return [chip("Failed"), pct, amount, spent, note(d.error)];
+    default: return [chip("Waiting for a free slot"), pct, amount, spent];
   }
 }
 
@@ -85,6 +89,12 @@ const ICONS = {
   bin: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", down: "M6 9l6 6 6-6",
   folder: "M3 6h6l2 2h10v11H3z", open: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   first: "M12 20V5M5 12l7-7 7 7",
+  tray: "M12 4v10M8 10l4 4 4-4M5 19h14", bolt: "M13 3L5 14h6l-1 7 8-11h-6z",
+  clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.5V12l3 2",
+  timer: "M12 6a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M12 10v3.5M9.5 2.5h5",
+  globe: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
+  sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z",
   again: "M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5",
 };
 function icon(name) {
@@ -104,9 +114,16 @@ function button(label, fn, iconName, iconOnly) {
   else { b.label = b.appendChild(document.createElement("span")); b.label.textContent = label; }
   return b;
 }
-function tile(name) {
-  const ext = (name.match(/\.([a-z0-9]{1,4})$/i) || [, "file"])[1];
-  return ext.toUpperCase();
+const TYPES = {
+  disk: "iso dmg img pkg exe msi apk deb rpm vhd", archive: "zip rar 7z gz tar bz2 xz tgz zst",
+  video: "mp4 mkv mov avi webm m4v ts", audio: "mp3 wav flac m4a aac ogg",
+  text: "pdf epub doc docx txt md xls xlsx csv ppt pptx", image: "jpg jpeg png gif webp svg heic psd",
+};
+function setTile(el, name) {
+  const ext = (name.match(/\.([a-z0-9]{1,4})$/i) || [, "file"])[1].toLowerCase();
+  put(el, ext.toUpperCase());
+  const type = Object.keys(TYPES).find(t => TYPES[t].split(" ").includes(ext)) || "other";
+  if (el.dataset.type !== type) el.dataset.type = type;
 }
 function sync(ul, items, make, update) {
   const seen = new Set(items.map(i => i.id));
@@ -118,13 +135,24 @@ function sync(ul, items, make, update) {
     update(li, item);
   });
 }
-function setText(el, parts) {
-  const text = parts.filter(Boolean);
-  while (el.children.length > text.length) el.lastChild.remove();
-  text.forEach((t, i) => {
-    const s = el.children[i] || el.appendChild(document.createElement("span"));
-    if (s.textContent !== t) s.textContent = t;
-    s.className = i ? "" : "lead";
+const FACT_ICONS = { size: "tray", speed: "bolt", left: "clock", elapsed: "timer", site: "globe" };
+function setFacts(el, facts) {
+  facts = facts.filter(Boolean);
+  while (el.children.length > facts.length) el.lastChild.remove();
+  facts.forEach(([kind, value, rest], i) => {
+    let s = el.children[i];
+    if (!s || s.dataset.kind !== kind) {
+      const n = document.createElement("span");
+      n.dataset.kind = kind;
+      n.className = "fact " + kind;
+      if (FACT_ICONS[kind]) n.append(icon(FACT_ICONS[kind]));
+      n.value = n.appendChild(document.createElement("b"));
+      n.rest = n.appendChild(document.createElement("span"));
+      if (s) s.replaceWith(n); else el.append(n);
+      s = n;
+    }
+    put(s.value, value);
+    put(s.rest, rest ? (value === "" ? "" : " ") + rest : "");
   });
 }
 function row(tag) {
@@ -161,7 +189,13 @@ function makeDownload(d) {
   const list = find("parts");
   list.id = "parts-" + d.id;
   details.setAttribute("aria-controls", list.id);
-  list.append(document.createElement("ul"), document.createElement("p"));
+  const more = button("", () => {
+    openWaiting.has(d.id) ? openWaiting.delete(d.id) : openWaiting.add(d.id);
+    draw();
+  }, "down");
+  more.className = "link";
+  li.more = more;
+  list.append(document.createElement("ul"), more, document.createElement("ul"), document.createElement("p"));
   li.details = details;
   find("foot").append(details, cn, pr);
   find("map").setAttribute("role", "progressbar");
@@ -171,7 +205,7 @@ function updateDownload(li, d) {
   li.className = "row " + d.status;
   const [name, map, meta] = ["name", "map", "meta"].map(c => li.querySelector("." + c)), p = li.parts;
   put(name, d.name); name.title = d.url;
-  put(li.querySelector(".tile"), tile(d.name));
+  setTile(li.querySelector(".tile"), d.name);
   if (document.activeElement !== p.pr) p.pr.value = d.priority;
   if (document.activeElement !== p.cn) p.cn.value = d.max_connections;
   p.cn.hidden = d.known && !d.resumable;
@@ -181,7 +215,7 @@ function updateDownload(li, d) {
   p.resume.hidden = running || d.status === "queued";
   put(p.resume.label, { scheduled: "Start now", retrying: "Try now", error: "Try again" }[d.status] || "Resume");
   p.restart.hidden = d.status !== "error";
-  setText(meta, facts(d));
+  setFacts(meta, facts(d));
 
   map.classList.toggle("unknown", running && !d.size);
   const pct = d.size ? Math.floor(d.done / d.size * 100) : null;
@@ -200,7 +234,7 @@ function updateDownload(li, d) {
 
 // ---- the parts of one download
 
-const open = new Set();
+const open = new Set(), openWaiting = new Set();
 function updateParts(li, d) {
   const box = li.querySelector(".parts"), shown = open.has(d.id) && d.parts.length > 0;
   const failed = d.parts.filter(p => p.state === "failed").length;
@@ -210,10 +244,19 @@ function updateParts(li, d) {
   li.details.setAttribute("aria-expanded", shown);
   box.hidden = !shown;
   if (!shown) return;
-  const busy = d.parts.filter(p => p.state !== "done"), done = d.parts.filter(p => p.state === "done");
-  sync(box.children[0], busy.map(p => ({ ...p, id: String(p.n), of: d })), makePart, updatePart);
+  const done = d.parts.filter(p => p.state === "done");
+  // Parts in line for a connection are folded into one line while the download runs.
+  const queued = p => d.status === "downloading" && p.state === "waiting";
+  const rows = list => list.map(p => ({ ...p, id: String(p.n), of: d }));
+  const waiting = d.parts.filter(queued), showWaiting = openWaiting.has(d.id);
+  sync(box.children[0], rows(d.parts.filter(p => p.state !== "done" && !queued(p))), makePart, updatePart);
+  sync(box.children[2], showWaiting ? rows(waiting) : [], makePart, updatePart);
+  li.more.hidden = !waiting.length;
+  li.more.setAttribute("aria-expanded", showWaiting);
+  put(li.more.label, waiting.length === 1 ? "1 more part, which starts when another finishes"
+    : waiting.length + " more parts, which start as others finish");
   const got = done.reduce((sum, p) => sum + p.pos - p.start, 0);
-  put(box.children[1], done.length ? `${done.length} ${done.length === 1 ? "part" : "parts"} finished, ${size(got)}` : "");
+  put(box.children[3], done.length ? `${done.length} ${done.length === 1 ? "part" : "parts"} finished, ${size(got)}` : "");
 }
 function makePart(p) {
   const li = row(["label", "map", "amount", "pace", "note"]);
@@ -285,12 +328,15 @@ function makeHistory(h) {
 function updateHistory(li, h) {
   const [name, meta] = ["name", "meta"].map(c => li.querySelector("." + c)), p = li.parts;
   put(name, h.name); name.title = h.url;
-  put(li.querySelector(".tile"), tile(h.name));
+  setTile(li.querySelector(".tile"), h.name);
   p.open.hidden = p.reveal.hidden = !h.exists;
   p.again.hidden = h.exists;
-  const pace = h.seconds >= 1 ? "took " + elapsed(h.seconds) + ", average " + size(Math.round(h.size / h.seconds)) + "/s" : "";
-  setText(meta, ["Finished " + when(h.finished_at), size(h.size), pace, new URL(h.url).hostname,
-    !h.exists && "File moved or deleted"]);
+  const timed = h.seconds >= 1;
+  setFacts(meta, [["status", h.exists ? "Finished" : "File moved or deleted"], ["size", size(h.size)],
+    timed && ["elapsed", elapsed(h.seconds), "to download"],
+    timed && ["speed", size(Math.round(h.size / h.seconds)) + "/s", "average"],
+    ["left", when(h.finished_at)], ["site", "", new URL(h.url).hostname]]);
+  li.className = "row " + (h.exists ? "completed" : "missing");
 }
 function draw() {
   const q = $("search").value.toLowerCase().trim();
@@ -322,12 +368,13 @@ async function refresh() {
   put($("n-active"), state.items.length || "");
   put($("n-history"), state.history_count || "");
   put($("parallel"), s.max_parallel);
+  showTheme(s.theme);
   $("less").disabled = s.max_parallel <= 1;
   $("plus").disabled = s.max_parallel >= 10;
   const wait = state.items.filter(i => ["queued", "scheduled", "retrying"].includes(i.status)).length;
-  put($("total"), state.running
-    ? size(Math.round(state.speed)) + "/s, " + state.running + " downloading" + (wait ? ", " + wait + " waiting" : "")
-    : wait ? wait + " waiting" : "Idle");
+  setFacts($("total"), [state.running > 0 && ["speed", size(Math.round(state.speed)) + "/s"],
+    state.running > 0 && ["pct", state.running, "downloading"], wait > 0 && ["left", wait, "waiting"],
+    !state.running && !wait && ["note", "", "Nothing downloading"]]);
   $("pause-all").disabled = !state.items.some(i => ["downloading", "queued", "retrying"].includes(i.status));
   $("resume-all").disabled = !state.items.some(i => i.status === "paused");
   if (!$("conns").value) $("conns").value = s.connections;
@@ -338,10 +385,20 @@ async function refresh() {
   }
   lastFinished = state.last_finished;
 }
+function showTheme(choice) {
+  const other = applyTheme(choice) === "dark" ? "light" : "dark", b = $("theme");
+  if (b.dataset.to === other) return;
+  b.dataset.to = other;
+  b.replaceChildren(icon(other === "dark" ? "moon" : "sun"));
+  b.title = "Switch to " + other + " mode";
+  b.setAttribute("aria-label", b.title);
+}
+systemDark.addEventListener("change", () => state && showTheme(state.settings.theme));
 function fillSettings() {
   const s = state.settings;
   $("s-folder").value = s.folder; $("s-parallel").value = s.max_parallel;
   $("s-conns").value = s.connections; $("s-limit").value = +(s.speed_limit_kb * 1024 / 1e6).toFixed(2);
+  $("s-theme").value = s.theme;
   settingsLoaded = true;
 }
 function show(name) {
@@ -377,6 +434,10 @@ $("add").onsubmit = async e => {
 const parallel = by => act("settings", { max_parallel: state.settings.max_parallel + by });
 $("less").onclick = () => parallel(-1);
 $("plus").onclick = () => parallel(1);
+$("theme").onclick = () => act("settings", { theme: $("theme").dataset.to }).then(() => {
+  if (view === "settings") fillSettings();
+});
+$("s-theme").onchange = e => act("settings", { theme: e.target.value });
 $("pause-all").onclick = () => act("pause_all");
 $("resume-all").onclick = () => act("resume_all");
 $("search").oninput = draw;
@@ -407,6 +468,6 @@ $("ext").onclick = () => act("reveal_extension");
 
 (async function loop() {
   try { await refresh(); }
-  catch { $("total").textContent = "Haul isn't responding. Quit it and open it again."; }
+  catch { setFacts($("total"), [["hold", "Haul isn't responding.", "Quit it and open it again."]]); }
   setTimeout(loop, 500);
 })();

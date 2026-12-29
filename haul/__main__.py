@@ -101,6 +101,27 @@ def accept_first_click():
         print("first click:", e, file=sys.stderr)
 
 
+def match_title_bar(theme):
+    """Give the window's title bar and menus the chosen light or dark look."""
+    def apply():
+        try:
+            from AppKit import NSAppearance, NSApplication
+            name = {"light": "NSAppearanceNameAqua", "dark": "NSAppearanceNameDarkAqua"}.get(theme)
+            NSApplication.sharedApplication().setAppearance_(
+                NSAppearance.appearanceNamed_(name) if name else None)
+        except Exception as e:                   # the page itself still changes
+            print("appearance:", e, file=sys.stderr)
+
+    if threading.current_thread() is threading.main_thread():
+        apply()
+    else:
+        try:
+            from PyObjCTools import AppHelper
+            AppHelper.callAfter(apply)           # AppKit only works on the main thread
+        except ImportError:
+            pass
+
+
 def stay_responsive():
     """Stop macOS slowing Haul down while its window is in the background."""
     try:
@@ -125,9 +146,13 @@ def main():
             window[0].restore()
             window[0].show()
 
+    def on_theme(theme):
+        if window and sys.platform == "darwin":
+            match_title_bar(theme)
+
     engine = Engine(DATA, on_complete=notify, start=False)
     try:
-        server = make_server(engine, token, PORT, os.path.join(DATA, "extension"), show)
+        server = make_server(engine, token, PORT, os.path.join(DATA, "extension"), show, on_theme)
     except OSError:
         fail("Another program is using port %d, which Haul needs. Quit that program, "
              "then open Haul again." % PORT)
@@ -146,6 +171,7 @@ def main():
             if sys.platform == "darwin":
                 brand_mac_app()
                 accept_first_click()
+                match_title_bar(engine.settings["theme"])
                 activity = stay_responsive()     # noqa: F841 (lasts while referenced)
             window.append(webview.create_window("Haul", url, width=960, height=680,
                                                 min_size=(560, 420)))

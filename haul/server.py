@@ -15,6 +15,7 @@ from .engine import Busy, Fatal, clean_url, probe
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/theme.js": ("theme.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"), "/icon.png": ("icon.png", "image/png")}
 MAX_BODY = 1024 * 1024
 HANDOFF_HEADERS = ("Cookie", "Referer", "User-Agent")
@@ -58,7 +59,8 @@ def handoff(engine, body):
     return engine.add(url, name=body.get("name"), headers=headers, probed=info)
 
 
-def make_server(engine, token, port, extension_dir, show_window=lambda: None):
+def make_server(engine, token, port, extension_dir, show_window=lambda: None,
+                on_theme=lambda theme: None):
     hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
 
     class Handler(BaseHTTPRequestHandler):
@@ -96,7 +98,11 @@ def make_server(engine, token, port, extension_dir, show_window=lambda: None):
             if parts.path in STATIC:
                 name, ctype = STATIC[parts.path]
                 with open(os.path.join(WEB, name), "rb") as f:
-                    return self.reply(200, f.read(), ctype)
+                    page = f.read()
+                if name == "index.html":
+                    page = page.replace(b'data-choice="system"', b'data-choice="%s"'
+                                        % engine.settings["theme"].encode())
+                return self.reply(200, page, ctype)
             if parts.path == "/api/state":
                 return self.reply(200, engine.state())
             if parts.path == "/api/history":
@@ -138,7 +144,10 @@ def make_server(engine, token, port, extension_dir, show_window=lambda: None):
             if path == "/api/handoff":
                 return {"id": handoff(engine, body)}
             if path == "/api/settings":
-                return engine.update_settings(body)
+                engine.update_settings(body)
+                if "theme" in body:
+                    on_theme(engine.settings["theme"])
+                return None
             if path == "/api/pause_all":
                 return engine.pause_all()
             if path == "/api/resume_all":

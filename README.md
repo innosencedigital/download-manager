@@ -53,7 +53,12 @@ You can also control each part:
 
 The **connections** menu on each download changes how many it uses, from 1 to 16, even while it is running. More connections help when the server limits the speed of each one. They don't help when your own internet connection is the limit, and some servers refuse extra ones. If you lower the number, the parts already started stay as they are, because each one holds downloaded data. The extra ones are folded into one line and start as others finish.
 
-**Parallel downloads** in the top right sets how many files download at once (1 to 10). **Settings** has the speed limit, which all downloads share.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-dark.png">
+  <img src="docs/settings.png" alt="The Settings page, with cards for downloads, this Mac and the browser extension">
+</picture>
+
+**Parallel downloads** in the top right sets how many files download at once (1 to 10). To share a speed limit between all downloads, turn on **Settings, Limit download speed**.
 
 The sun or moon button in the top right switches between light and dark. **Settings, Appearance** can also follow macOS.
 

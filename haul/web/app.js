@@ -395,6 +395,8 @@ function draw() {
 
 async function refresh() {
   state = await api("state");
+  const title = "Download Manager " + (state.about.version || "(development copy)");
+  if (document.title !== title) document.title = title;
   const s = state.settings;
   const key = state.history_count + "/" + state.last_finished + "/" + Math.floor(Date.now() / 5000);
   if (key !== histKey && view !== "active") { hist = await api("history"); histKey = key; }

@@ -412,10 +412,10 @@ class Runner(threading.Thread):
 
     def _prepare(self):
         it = self.item
-        part = it.get("part")
-        if self.segments and part and os.path.exists(part):
-            pass
-        else:
+        with self.engine.lock:                     # a rename may be moving the file
+            part = it.get("part")
+            started = self.segments and part and os.path.exists(part)
+        if not started:
             info = it.pop("probed", None) or probe(it["url"], it.get("headers"))
             if self.stop.is_set():
                 return
@@ -427,15 +427,16 @@ class Runner(threading.Thread):
             free = shutil.disk_usage(it["folder"]).free
             if it["size"] - done > free:
                 raise Fatal("Not enough free space in the save folder.")
-        try:
-            fd = os.open(it["part"], os.O_RDWR | os.O_CREAT, 0o644)
-        except OSError as e:
-            raise Fatal("Can't write to the save folder: %s" % e.strerror)
-        with self.lock:
+        # Under the engine's lock, so a rename can't move the file while it's being opened.
+        with self.engine.lock:
             if self.stop.is_set():
-                os.close(fd)
                 return
-            self.fd = fd
+            try:
+                fd = os.open(it["part"], os.O_RDWR | os.O_CREAT, 0o644)
+            except OSError as e:
+                raise Fatal("Can't write to the save folder: %s" % e.strerror)
+            with self.lock:
+                self.fd = fd
 
     def _transfer(self):
         self.last_progress = time.monotonic()
@@ -658,6 +659,7 @@ class Engine:
             it = json.loads(data)
             if it["status"] == "downloading":      # was running when the app closed
                 it["status"] = "queued"
+            self._settle_part(it)
             self.items[it["id"]] = it
         if start:
             self.start()
@@ -774,7 +776,7 @@ class Engine:
     def _names_in_use(self, it):
         """Lower-case names that other unfinished downloads in the same folder hold.
 
-        A renamed download keeps its part file, so that file's old name is held too.
+        A part file's name is held too, as versions before this one didn't rename it.
         Otherwise a new download could be given the same part file and ruin both.
         """
         others = [i for i in self.items.values()
@@ -987,7 +989,7 @@ class Engine:
             self._save(it)
 
     def rename(self, item_id, name):
-        """Rename a download, running or not. If it has finished, its file is renamed."""
+        """Rename a download and its file, running or not."""
         if not str(name or "").strip():
             raise Fatal("Type a name first.")
         with self.lock:
@@ -1012,8 +1014,48 @@ class Engine:
                 except OSError as e:
                     raise Fatal("Couldn't rename the file: %s" % e.strerror)
                 it["path"] = target
+            elif it.get("part"):
+                self._move_part(it, new)
             it.update(name=new, named=True)
             self._save(it)
+
+    def _move_part(self, it, name):
+        """Rename an unfinished download's file. A running download keeps writing to it.
+
+        Both names are saved first, so quitting partway doesn't lose the file.
+        """
+        old, new = it["part"], os.path.join(it["folder"], name + PART_SUFFIX)
+        if new == old:
+            return
+        if os.path.lexists(new) and not (
+                os.path.exists(new) and os.path.exists(old) and os.path.samefile(new, old)):
+            raise Fatal("That folder already has a file called %s. Choose another name."
+                        % os.path.basename(new))
+        before = dict(it)
+        it.update(name=name, named=True, part=new, part_was=old)
+        self._save(it)
+        try:
+            os.rename(old, new)
+        except FileNotFoundError:
+            pass                                   # not created yet, or deleted by someone
+        except OSError as e:
+            it.pop("part_was")
+            it.update(name=before["name"], named=before.get("named"), part=old)
+            self._save(it)
+            raise Fatal("Couldn't rename the file: %s" % e.strerror)
+        it.pop("part_was")
+
+    @staticmethod
+    def _settle_part(it):
+        """Finish a rename that was cut short when the app quit."""
+        old = it.pop("part_was", None)
+        if old and os.path.lexists(old):
+            try:
+                if os.path.lexists(it["part"]):
+                    raise FileExistsError
+                os.rename(old, it["part"])
+            except OSError:
+                it["part"] = old                   # it still works under its old name
 
     def set_priority(self, item_id, value):
         with self.lock:

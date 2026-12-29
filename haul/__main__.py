@@ -20,6 +20,11 @@ DATA = os.environ.get("HAUL_DATA") or os.path.expanduser(
 PORT = int(os.environ.get("HAUL_PORT", "47615"))
 
 
+def title(about):
+    """The window's title. app.js gives the page the same one."""
+    return "Download Manager " + (about["version"] or "(development copy)")
+
+
 def load_token():
     path = os.path.join(DATA, "token")
     os.makedirs(DATA, mode=0o700, exist_ok=True)
@@ -182,7 +187,7 @@ def main():
                 match_title_bar(engine.settings["theme"])
                 activity = stay_responsive()     # noqa: F841 (lasts while referenced)
                 icon = menubar.add(engine, show)   # noqa: F841 (same)
-            window.append(webview.create_window("Download Manager", url, width=960, height=680,
+            window.append(webview.create_window(title(ABOUT), url, width=960, height=680,
                                                 min_size=(560, 420)))
             webview.start()
         else:

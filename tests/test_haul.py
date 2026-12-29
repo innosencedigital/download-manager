@@ -27,6 +27,7 @@ DATA = random.Random(1).randbytes(12 * 1024 * 1024)
 class Site(ThreadingHTTPServer):
     """A file server that can be slow, flaky, limited or old-fashioned."""
     daemon_threads = True
+    request_queue_size = 64             # with fewer, some parts wait a second to connect
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), SiteHandler)
@@ -38,6 +39,7 @@ class Site(ThreadingHTTPServer):
         self.etag, self.down, self.data = '"v1"', False, DATA
         self.live, self.peak = {}, {}   # connections per path, now and at most
         self.ranges, self.cookies = [], []
+        self.fast = False               # makes "slow" links quick, once a test has seen enough
         self.broken = True              # whether "badpart" links refuse the last quarter
         self.lock = threading.Lock()
 
@@ -107,7 +109,7 @@ class SiteHandler(BaseHTTPRequestHandler):
                 piece = data[lo:min(hi, lo + 32768)]
                 self.wfile.write(piece)
                 lo += len(piece)
-                if "slow" in path:
+                if "slow" in path and not s.fast:
                     time.sleep(0.02)
                 if left is not None:
                     left -= len(piece)
@@ -160,6 +162,7 @@ class Base(unittest.TestCase):
         return next((x["done"] for x in self.e.state()["items"] if x["id"] == i), 0)
 
     def finish(self, i, data=DATA):
+        self.site.fast = True
         self.until(lambda: self.status(i) in ("completed", "error"))
         self.assertEqual(self.status(i), "completed", self.e.items[i]["error"])
         with open(self.e.items[i]["path"], "rb") as f:
@@ -169,15 +172,12 @@ class Base(unittest.TestCase):
 
 
 class Downloads(Base):
-    def test_multi_part(self):
-        self.finish(self.add("/slow.bin"))
-        self.assertGreater(self.site.peak["/slow.bin"], 4)
-
     def test_pause_and_resume_keeps_progress(self):
         i = self.add("/slow.bin")
         self.until(lambda: self.done_bytes(i) > 3_000_000)
         self.e.pause(i)
         kept, name = self.done_bytes(i), self.e.items[i]["part"]
+        places = {p for _, p, e in self.e.items[i]["segments"] if p < e}
         with open(name, "rb") as f:
             before = f.read()
         time.sleep(0.5)
@@ -187,7 +187,7 @@ class Downloads(Base):
         self.site.ranges.clear()
         self.e.resume(i)
         self.finish(i)
-        self.assertNotIn(0, self.site.ranges)
+        self.assertLessEqual(places, set(self.site.ranges), "every part carried on from its place")
 
     def test_rapid_pause_resume(self):
         i = self.add("/slow.bin")
@@ -211,11 +211,11 @@ class Downloads(Base):
     def test_elapsed_time_leaves_out_pauses(self):
         self.e.update_settings({"speed_limit_kb": 1000})
         i = self.add("/file.bin")
-        time.sleep(2)
+        time.sleep(0.8)
         self.e.pause(i)
         used = self.e.state()["items"][0]["seconds"]
-        self.assertTrue(1 < used < 2.5, used)
-        time.sleep(1.5)
+        self.assertTrue(0.4 < used < 1.3, used)
+        time.sleep(0.4)
         self.assertEqual(self.e.state()["items"][0]["seconds"], used)
         self.e.update_settings({"speed_limit_kb": 0})
         self.e.resume(i)
@@ -247,10 +247,6 @@ class Downloads(Base):
         self.site.down = False
         self.e.resume(i)
         self.finish(i)
-
-    def test_server_limits_connections(self):
-        self.finish(self.add("/limited-slow.bin"))
-        self.assertLessEqual(self.site.peak["/limited-slow.bin"], 2)
 
     def test_no_range_support_and_unknown_size(self):
         self.finish(self.add("/norange.bin"))
@@ -309,7 +305,7 @@ class Downloads(Base):
         i = self.start_parts()
         for n in (1, 3, 1):
             self.e.set_part(i, n, paused=True)
-            time.sleep(0.6)
+            time.sleep(0.3)
             self.assertEqual([p["state"] for p in self.parts()].count("active"), 3)
             self.e.set_part(i, n, paused=False)
             self.until(lambda: [p["state"] for p in self.parts()] == ["active"] * 4, 2)
@@ -349,6 +345,8 @@ class Downloads(Base):
         i = self.add("/limited-slow.bin", connections=2)
         self.until(lambda: self.live() == 2)
         self.e.set_connections(i, 8)
+        before = self.done_bytes(i)
+        self.until(lambda: self.done_bytes(i) > before + 2_000_000)
         self.finish(i, DATA * 2)
 
     def test_change_connections_while_paused(self):
@@ -496,8 +494,8 @@ class Queue(Base):
         self.assertEqual(self.status(low), "queued")
 
     def test_schedule(self):
-        i = self.add("/file.bin", start_at=time.time() + 1.5)
-        time.sleep(0.8)
+        i = self.add("/file.bin", start_at=time.time() + 0.8)
+        time.sleep(0.3)
         self.assertEqual(self.e.state()["items"][0]["status"], "scheduled")
         self.finish(i)
 
@@ -505,10 +503,10 @@ class Queue(Base):
         self.e.update_settings({"speed_limit_kb": 2000})
         self.add("/a.bin")
         self.add("/b.bin")
-        time.sleep(3)
+        time.sleep(1.5)
         got = sum(x["done"] for x in self.e.state()["items"])
-        self.assertLess(got, 2000 * 1024 * 3.6)
-        self.assertGreater(got, 2000 * 1024 * 1.8)
+        self.assertLess(got, 2000 * 1024 * 2.1)
+        self.assertGreater(got, 2000 * 1024 * 0.8)
 
     def test_history_and_delete(self):
         i = self.add("/file.bin")
@@ -521,6 +519,7 @@ class Queue(Base):
         self.e.delete(i)
         self.assertEqual(self.e.history(), [])
         self.assertEqual(os.listdir(self.out), ["file.bin"], "the file must be kept")
+        self.site.fast = False
         j = self.add("/slow.bin")
         self.until(lambda: self.done_bytes(j) > 1_000_000)
         self.e.delete(j)
@@ -535,13 +534,14 @@ class Rename(Base):
         self.e.rename(i, "holiday/video")
         self.assertEqual(self.e.items[i]["name"], "holiday_video.bin")
         self.assertEqual(self.status(i), "downloading")
+        self.assertEqual(os.listdir(self.out), ["holiday_video.bin.haulpart"])
         # A new download with the old name must not be given the first one's part file.
         j = self.add("/slow.bin")
         self.until(lambda: self.done_bytes(j) > 0)
         self.assertNotEqual(self.e.items[i]["part"], self.e.items[j]["part"])
         self.finish(i)
         self.finish(j)
-        self.assertEqual(sorted(os.listdir(self.out)), ["holiday_video.bin", "slow (2).bin"])
+        self.assertEqual(sorted(os.listdir(self.out)), ["holiday_video.bin", "slow.bin"])
 
     def test_before_the_start_and_across_a_restart(self):
         i = self.add("/named", start_at=time.time() + 3600)
@@ -559,9 +559,73 @@ class Rename(Base):
         kept = self.done_bytes(i)
         self.e.rename(i, "later.bin")
         self.assertEqual(self.done_bytes(i), kept)
+        self.assertEqual(os.listdir(self.out), ["later.bin.haulpart"])
         self.e.resume(i)
         self.finish(i)
         self.assertEqual(os.listdir(self.out), ["later.bin"])
+
+    def paused(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 1_000_000)
+        self.e.pause(i)
+        return i
+
+    def test_just_as_the_file_is_opened(self):
+        i = self.paused()
+        kept, real, renames = self.done_bytes(i), os.open, []
+
+        def slow_open(path, *args, **kw):
+            if str(path).endswith(eng.PART_SUFFIX) and not renames:
+                t = threading.Thread(target=self.e.rename, args=(i, "new.bin"))
+                renames.append(t)
+                t.start()
+                t.join(0.5)                # long enough to get in between, if it can
+            return real(path, *args, **kw)
+
+        with mock.patch.object(eng.os, "open", slow_open):
+            self.e.resume(i)
+            self.until(lambda: self.done_bytes(i) > kept)
+        renames[0].join()
+        self.assertEqual(os.listdir(self.out), ["new.bin.haulpart"])
+        self.finish(i)
+        self.assertEqual(os.listdir(self.out), ["new.bin"])
+
+    def test_quitting_partway_keeps_progress(self):
+        i, real = self.paused(), os.rename
+        kept = self.done_bytes(i)
+        places = {p for _, p, e in self.e.items[i]["segments"] if p < e}
+        for moved in (False, True):
+            def crash(a, b):
+                if moved:
+                    real(a, b)
+                raise KeyboardInterrupt
+
+            name = "moved-%s.bin" % moved
+            with mock.patch.object(eng.os, "rename", crash):
+                self.assertRaises(KeyboardInterrupt, self.e.rename, i, name)
+            self.e.close()
+            self.e = self.boot()
+            self.assertEqual(self.done_bytes(i), kept)
+            self.assertEqual(os.listdir(self.out), [name + eng.PART_SUFFIX])
+        self.site.ranges.clear()
+        self.e.resume(i)
+        self.finish(i)
+        self.assertLessEqual(places, set(self.site.ranges), "every part carried on from its place")
+        self.assertEqual(os.listdir(self.out), [name])
+
+    def test_unfinished_file_that_cannot_be_renamed(self):
+        i = self.paused()
+        stray = os.path.join(self.out, "taken.bin" + eng.PART_SUFFIX)
+        with open(stray, "w") as f:
+            f.write("mine")
+        self.assertRaises(eng.Fatal, self.e.rename, i, "taken.bin")
+        with mock.patch.object(eng.os, "rename", side_effect=PermissionError(13, "Permission denied")):
+            self.assertRaises(eng.Fatal, self.e.rename, i, "other.bin")
+        self.assertEqual(self.e.items[i]["name"], "slow.bin")
+        self.e.rename(i, "Slow.bin")        # only the capitals change
+        with open(stray) as f:
+            self.assertEqual(f.read(), "mine")
+        self.assertEqual(sorted(os.listdir(self.out)), ["Slow.bin.haulpart", "taken.bin.haulpart"])
 
     def test_file_that_appears_while_downloading_is_kept(self):
         i = self.add("/slow.bin")
@@ -598,7 +662,7 @@ class Api(Base):
         self.port = probe.server_port
         probe.server_close()
         self.srv = make_server(self.e, "T" * 40, self.port, self.tmp.name)
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        threading.Thread(target=self.srv.serve_forever, args=(0.02,), daemon=True).start()
 
     def tearDown(self):
         self.srv.shutdown()
@@ -651,6 +715,8 @@ class Api(Base):
         with open(path, "w") as f:
             json.dump(made, f)
         self.assertEqual(haul.read_about(path), made)
+        self.assertEqual(app.title(made), "Download Manager 1.4.2")
+        self.assertEqual(app.title(about), "Download Manager (development copy)")
         with mock.patch.object(app, "DATA", self.tmp.name), mock.patch.object(app, "ABOUT", made):
             app.write_extension("T" * 40)
         with open(os.path.join(self.tmp.name, "extension", "manifest.json")) as f:

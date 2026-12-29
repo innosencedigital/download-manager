@@ -222,11 +222,13 @@ class Downloads(Base):
         i = self.add("/slow.bin")
         self.until(lambda: self.done_bytes(i) > 3_000_000)
         self.e.close()
+        places = {pos for _, pos, end in self.e.items[i]["segments"] if pos < end}
         self.site.ranges.clear()
         self.e = self.boot()
         self.assertGreater(self.done_bytes(i), 2_900_000)
         self.finish(i)
-        self.assertNotIn(0, self.site.ranges)
+        # A part that had no data yet starts at its beginning, which can be byte 0.
+        self.assertLessEqual(places, set(self.site.ranges), "every part carried on from its place")
 
     def test_dropped_connections(self):
         self.finish(self.add("/flaky.bin"))
@@ -466,6 +468,19 @@ class Queue(Base):
         self.assertEqual(self.e.settings["connections"], 16)
         for i in ids:
             self.finish(i)
+
+    def test_keep_awake_can_be_turned_off(self):
+        asked = []
+        self.e._keep_awake = asked.append
+        i = self.add("/slow.bin")
+        self.until(lambda: self.running() == 1 and asked and asked[-1])
+        self.e.update_settings({"keep_awake": False})
+        self.until(lambda: not asked[-1])
+        self.assertEqual(self.running(), 1, "the download carries on")
+        self.assertRaises(eng.Fatal, self.e.update_settings, {"keep_awake": "no"})
+        self.e.update_settings({"keep_awake": True})
+        self.until(lambda: asked[-1])
+        self.finish(i)
 
     def test_priority(self):
         self.e.update_settings({"max_parallel": 1})

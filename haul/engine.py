@@ -40,6 +40,7 @@ DEFAULTS = {
     "connections": 8,
     "speed_limit_kb": 0,
     "theme": "system",
+    "keep_awake": True,
 }
 THEMES = ("system", "light", "dark")
 LIMITS = {"max_parallel": (1, 10), "connections": (1, 16),
@@ -730,7 +731,7 @@ class Engine:
                 self.runners[it["id"]] = r
                 self._save(it)
                 r.start()
-            self._keep_awake(bool(self.runners))
+            self._keep_awake(bool(self.runners) and self.settings["keep_awake"])
 
     def _keep_awake(self, on):
         """Stop the Mac going to sleep while something is downloading."""
@@ -841,7 +842,7 @@ class Engine:
     def _mark_downloaded(it):
         """Tag the file as web content so macOS checks apps before opening them."""
         if sys.platform == "darwin":
-            tag = "0081;%x;Haul;" % int(time.time())
+            tag = "0081;%x;Download Manager;" % int(time.time())
             subprocess.run(["/usr/bin/xattr", "-w", "com.apple.quarantine", tag, it["path"]],
                            stderr=subprocess.DEVNULL)
 
@@ -1050,6 +1051,10 @@ class Engine:
                 elif k == "theme":
                     if v not in THEMES:
                         raise Fatal("Choose system, light or dark.")
+                    new[k] = v
+                elif k == "keep_awake":
+                    if not isinstance(v, bool):
+                        raise Fatal("Choose on or off.")
                     new[k] = v
                 elif k == "folder":
                     path = os.path.abspath(os.path.expanduser(str(v)))

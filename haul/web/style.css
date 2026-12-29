@@ -163,6 +163,8 @@ li.row { padding: 16px 20px; border-bottom: 1px solid var(--line); display: grid
 #settings { padding: 22px 20px 32px; max-width: 680px; }
 .field { margin-bottom: 22px; }
 .field > label { display: block; font-weight: 600; margin-bottom: 5px; }
+.field > .check { display: flex; align-items: center; gap: 8px; margin-bottom: 0; }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--water); }
 .field .hint { margin-top: 5px; }
 .inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .inline input[type=text] { flex: 1 1 260px; min-width: 0; }

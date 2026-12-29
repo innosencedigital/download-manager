@@ -1,6 +1,8 @@
-# Haul
+# Download Manager
 
 macOS download manager. Python standard library engine, local web UI in a pywebview window, Chrome extension. See `docs/PLAN.md` for status and decisions.
+
+The app used to be called Haul. Use Download Manager in anything people see. Keep `haul` where it is internal: the `haul` package, `HAUL_` variables, the `X-Haul-Token` header, the `.haulpart` ending, the bundle id `local.haul.app` and the data folder `~/Library/Application Support/Haul`. Changing those would lose people's downloads or break their extension.
 
 ## Commands
 
@@ -20,11 +22,11 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 - `haul/server.py`: API on 127.0.0.1, plus the macOS open and reveal calls.
 - `haul/__main__.py`: start-up, window, token, writes the extension's `config.js`.
 - `haul/web/`: the interface. `theme.js` picks light or dark before the page is drawn. Plain HTML, CSS and JS with no build step.
-- `extension/`: Manifest V3 extension.
-- `.claude/skills/`: how to test Haul and how to change its interface.
-- `packaging/`: PyInstaller recipe, entry point and entitlements. New files the app needs at run time must be added to `datas` in `Haul.spec`.
+- `extension/`: Manifest V3 extension. Its pop-up repeats the colours from `haul/web/style.css`, so change both.
+- `.claude/skills/`: how to test Download Manager and how to change its interface.
+- `packaging/`: PyInstaller recipe, entry point, entitlements and the icon. To change the icon, edit `icon.svg` and run `.venv/bin/python packaging/make_icons.py`. New files the app needs at run time must be added to `datas` in `Haul.spec`.
 - `tools/ps5_speed_test.py`: stand-alone FTP upload test for `docs/PS5-UPLOAD-PLAN.md`. Not part of the app.
-- `.github/workflows/release.yml`: when a pull request into `main` is merged with `[major]`, `[minor]` or `[patch]` in its title, tests, builds and publishes a release. Direct pushes publish nothing. `packaging/release.py` picks the version from the newest `v` tag and writes the notes from commit messages, so write those for people who use Haul: a short title, then `- ` details.
+- `.github/workflows/release.yml`: when a pull request into `main` is merged with `[major]`, `[minor]` or `[patch]` in its title, tests, builds and publishes a release. Direct pushes publish nothing. `packaging/release.py` picks the version from the newest `v` tag and writes the notes from commit messages, so write those for people who use Download Manager: a short title, then `- ` details.
 - `tests/test_haul.py`: includes a test server that drops, limits and changes files.
 
 ## Rules that protect people's files

@@ -1,13 +1,13 @@
 #!/bin/bash
-# Try Haul from the source code, without building or installing it.
+# Try Download Manager from the source code, without building or installing it.
 #
-#   ./dev.sh          open Haul in its own window
+#   ./dev.sh          open Download Manager in its own window
 #   ./dev.sh --browser  open it in your web browser instead
 #   ./dev.sh test     run the automated tests
 #   ./dev.sh setup    only create the Python environment
 #
 # Uses .venv for Python packages, and .dev-data for settings and history, so an
-# installed copy of Haul is not affected and can stay open.
+# installed copy of Download Manager is not affected and can stay open.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -19,7 +19,7 @@ if ! .venv/bin/python -c '' 2>/dev/null || [ requirements.txt -nt .venv/ready ];
       PY=$(command -v "$p"); break
     fi
   done
-  [ -n "$PY" ] || { echo "Haul needs Python 3.9 or later: https://www.python.org/downloads/macos/"; exit 1; }
+  [ -n "$PY" ] || { echo "Download Manager needs Python 3.9 or later: https://www.python.org/downloads/macos/"; exit 1; }
   echo "Setting up .venv with $("$PY" --version)"
   "$PY" -m venv --clear .venv
   .venv/bin/python -m pip install --quiet --upgrade pip

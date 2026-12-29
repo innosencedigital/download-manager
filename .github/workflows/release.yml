@@ -77,7 +77,7 @@ jobs:
         if: env.HAUL_VERSION != ''
         run: |
           export HAUL_DATA="$RUNNER_TEMP/haul" HAUL_PORT=47999
-          dist/Haul.app/Contents/MacOS/Haul &
+          "dist/Download Manager.app/Contents/MacOS/Download Manager" &
           app=$!
           curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-connrefused \
             --output /dev/null http://127.0.0.1:47999/theme.js
@@ -87,7 +87,7 @@ jobs:
       - name: Publish the release
         if: env.HAUL_VERSION != ''
         run: |
-          python packaging/release.py notes "$HAUL_VERSION" dist/Haul.app > notes.md
+          python packaging/release.py notes "$HAUL_VERSION" "dist/Download Manager.app" > notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
-          gh release create "v$HAUL_VERSION" "dist/Haul-$HAUL_VERSION-arm64.dmg" \
-            --target "$COMMIT" --title "Haul $HAUL_VERSION" --notes-file notes.md
+          gh release create "v$HAUL_VERSION" "dist/Download-Manager-$HAUL_VERSION-arm64.dmg" \
+            --target "$COMMIT" --title "Download Manager $HAUL_VERSION" --notes-file notes.md

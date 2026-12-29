@@ -58,8 +58,8 @@ def changes(root):
 
 def notes(root, version, oldest_macos, notarised):
     text = "## What's new\n\n%s\n\n## Install\n\n" % changes(root)
-    text += ("Download `Haul-%s-arm64.dmg` below, open it and drag Haul to Applications. "
-             "If you're updating, quit Haul first. Your downloads and settings are kept.\n\n"
+    text += ("Download `Download-Manager-%s-arm64.dmg` below, open it and drag Download Manager to Applications. "
+             "If you're updating, quit Download Manager first. Your downloads and settings are kept.\n\n"
              "Works on Macs with Apple silicon (M1 or later) and macOS %s or later.\n"
              % (version, oldest_macos))
     if not notarised:

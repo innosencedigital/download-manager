@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds a self-contained Haul.app and a DMG to share. Results go in dist/.
+# Builds a self-contained Download Manager.app and a DMG to share. Results go in dist/.
 #
 #   ./build.sh             build the app and the DMG
 #   ./build.sh --install   build the app, put it in ~/Applications and open it
@@ -23,7 +23,7 @@ case "${1:-}" in
   *) echo "Usage: ./build.sh [--install]"; exit 1 ;;
 esac
 if [ -n "$INSTALL" ] && lsof -nP -iTCP:47615 -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "Haul is open. Quit it, then run this again."; exit 1
+  echo "Download Manager is open. Quit it, then run this again."; exit 1
 fi
 
 # The python.org build comes first because its apps also run on older macOS versions.
@@ -65,24 +65,24 @@ export HAUL_ICON="$PWD/build/Haul.icns"
 
 build/venv/bin/python -m PyInstaller --noconfirm --clean --log-level WARN \
   --distpath dist --workpath build/work packaging/Haul.spec
-rm -rf dist/Haul                      # loose copy that PyInstaller leaves beside the app
-codesign --verify --deep --strict dist/Haul.app
+rm -rf "dist/Download Manager"                      # loose copy that PyInstaller leaves beside the app
+codesign --verify --deep --strict "dist/Download Manager.app"
 
 if [ -n "$INSTALL" ]; then
-  APP="$HOME/Applications/Haul.app"
+  APP="$HOME/Applications/Download Manager.app"
   mkdir -p "$HOME/Applications"
   rm -rf "$APP"
-  ditto dist/Haul.app "$APP"
+  ditto "dist/Download Manager.app" "$APP"
   echo "Installed in $APP"
   open "$APP"
   exit 0
 fi
 
-DMG="dist/Haul-$HAUL_VERSION-$ARCH.dmg"
+DMG="dist/Download-Manager-$HAUL_VERSION-$ARCH.dmg"
 rm -rf build/dmg; mkdir build/dmg
-ditto dist/Haul.app build/dmg/Haul.app
+ditto "dist/Download Manager.app" "build/dmg/Download Manager.app"
 ln -s /Applications build/dmg/Applications
-hdiutil create -quiet -volname Haul -srcfolder build/dmg -fs HFS+ -format UDZO -ov "$DMG"
+hdiutil create -quiet -volname "Download Manager" -srcfolder build/dmg -fs HFS+ -format UDZO -ov "$DMG"
 
 if [ -n "${HAUL_SIGN_ID:-}" ] && [ -n "${HAUL_NOTARY_PROFILE:-}" ]; then
   codesign --sign "$HAUL_SIGN_ID" --timestamp "$DMG"

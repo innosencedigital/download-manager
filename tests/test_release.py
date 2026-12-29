@@ -42,7 +42,7 @@ class Release(unittest.TestCase):
         self.assertIn("### Fix Resume (#7)\n\n### Add dark mode\n\n- A button\n- A setting\n", text)
         self.assertNotIn("Add downloads", text)
         self.assertNotIn("example.com", text)
-        self.assertIn("Haul-1.0.1-arm64.dmg", text)
+        self.assertIn("Download-Manager-1.0.1-arm64.dmg", text)
         self.assertIn("Open Anyway", text)
         self.assertNotIn("Open Anyway", release.notes(self.root, "1.0.1", "11.0", True))
 

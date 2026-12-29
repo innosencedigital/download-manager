@@ -35,7 +35,7 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 | PyInstaller for the app and DMG | People you share it with don't need Python |
 | Plain HTML and CSS, not React, shadcn/ui or Tailwind | Four screens don't justify a build step and extra packages to keep updated |
 | SQLite, saved once a second | A crash costs about a second of progress |
-| Extension pauses the browser's copy until Haul accepts | A failed hand-off never loses a download |
+| Extension pauses the browser's copy until Download Manager accepts | A failed hand-off never loses a download |
 | Stop keeps progress, Delete discards it | Only the button named Delete can lose anything |
 
 ## Still to check on a real Mac

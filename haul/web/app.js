@@ -20,7 +20,7 @@ function toast(text) {
   toastTimer = setTimeout(() => ($("toast").hidden = true), 5000);
 }
 // Only touch a label when it changes. Rewriting the text under a pressed mouse
-// button makes WebKit (Safari's engine, and Haul's window) drop the click.
+// button makes WebKit (Safari's engine, and Download Manager's window) drop the click.
 function put(el, text) {
   text = String(text);
   if (el.textContent !== text) el.textContent = text;
@@ -433,7 +433,7 @@ function fillSettings() {
   const s = state.settings;
   $("s-folder").value = s.folder; $("s-parallel").value = s.max_parallel;
   $("s-conns").value = s.connections; $("s-limit").value = +(s.speed_limit_kb * 1024 / 1e6).toFixed(2);
-  $("s-theme").value = s.theme;
+  $("s-theme").value = s.theme; $("s-awake").checked = s.keep_awake;
   settingsLoaded = true;
 }
 function show(name) {
@@ -495,6 +495,7 @@ $("s-folder").onchange = e => saveSetting("folder", e.target.value);
 $("s-parallel").onchange = e => saveSetting("max_parallel", +e.target.value || 1);
 $("s-conns").onchange = async e => { await saveSetting("connections", +e.target.value || 1); $("conns").value = state.settings.connections; };
 $("s-limit").onchange = e => saveSetting("speed_limit_kb", Math.round(+e.target.value * 1e6 / 1024));
+$("s-awake").onchange = e => saveSetting("keep_awake", e.target.checked);
 $("choose").onclick = async () => {
   const r = await act("choose_folder");
   if (r && r.folder) saveSetting("folder", r.folder);
@@ -503,6 +504,6 @@ $("ext").onclick = () => act("reveal_extension");
 
 (async function loop() {
   try { await refresh(); }
-  catch { setFacts($("total"), [["hold", "Haul isn't responding.", "Quit it and open it again."]]); }
+  catch { setFacts($("total"), [["hold", "Download Manager isn't responding.", "Quit it and open it again."]]); }
   setTimeout(loop, 500);
 })();

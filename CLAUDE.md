@@ -21,6 +21,7 @@ The app used to be called Haul. Use Download Manager in anything people see. Kee
 - `haul/engine.py`: queue, transfers, SQLite storage. No UI code here.
 - `haul/server.py`: API on 127.0.0.1, plus the macOS open and reveal calls.
 - `haul/__main__.py`: start-up, window, token, writes the extension's `config.js`.
+- `haul/menubar.py`: the menu bar icon and its progress menu (worded like the extension's pop-up), closing the window without quitting, and saving when macOS ends the app.
 - `haul/__init__.py`: `ABOUT`, the version and time shown in Settings and the extension. `build.sh` writes them to `build.json`; only the release workflow sets `HAUL_RELEASED`, so other builds don't claim to be releases.
 - `haul/web/`: the interface. `theme.js` picks light or dark before the page is drawn. Plain HTML, CSS and JS with no build step.
 - `extension/`: Manifest V3 extension. Its pop-up repeats the colours from `haul/web/style.css`, so change both.
@@ -45,7 +46,7 @@ The app used to be called Haul. Use Download Manager in anything people see. Kee
 
 - Change labels with `put()`, never by assigning `textContent` on every refresh. WebKit drops a click if the text under the pointer is replaced while the button is down.
 - Part numbers are positions in `Runner.segments`. Only append to that list; never reorder it.
-- `accept_first_click` and `stay_responsive` in `__main__.py` handle macOS focus and background slowdown. Check both by hand on a Mac after upgrading pywebview.
+- `accept_first_click` and `stay_responsive` in `__main__.py` handle macOS focus and background slowdown. `menubar.add` replaces pywebview's close handling. Check all three by hand on a Mac after upgrading pywebview.
 
 ## Rules that protect the Mac
 

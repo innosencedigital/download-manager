@@ -17,6 +17,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import haul                                                     # noqa: E402
 import haul.__main__ as app                                     # noqa: E402
+from haul import menubar                                         # noqa: E402
 from haul import engine as eng                                   # noqa: E402
 from haul.server import make_server                              # noqa: E402
 
@@ -673,6 +674,33 @@ class Api(Base):
         self.assertEqual(code, 200)
         self.finish(json.loads(body)["id"])
         self.assertTrue(all(c == "a=1" for p, c in self.site.cookies if p == "/file.bin"))
+
+
+class MenuBar(unittest.TestCase):
+    def state(self, *items, speed=0):
+        return {"speed": speed, "items": [
+            {"name": n, "status": s, "done": d, "size": t} for n, s, d, t in items]}
+
+    def test_nothing_downloading(self):
+        beside, lines = menubar.summary(self.state())
+        self.assertEqual(beside, "")
+        self.assertEqual([t for t in lines if t], ["Nothing downloading"])
+
+    def test_progress(self):
+        beside, lines = menubar.summary(self.state(
+            ("a.zip", "paused", 500, 1000), ("b.zip", "downloading", 250000, 1000000),
+            ("c.zip", "error", 0, None), ("d.zip", "downloading", 1250000, 2000000),
+            ("e.zip", "queued", 0, None), speed=46700000))
+        self.assertEqual(beside, "46.7 MB/s")
+        self.assertEqual(lines, ["46.7 MB/s, 2 downloading", "1.5 MB of 3.0 MB downloaded",
+                                 "b.zip  25%", "d.zip  62%", "c.zip  Failed",
+                                 "2 more in Download Manager"])
+
+    def test_unknown_size_and_long_name(self):
+        _, lines = menubar.summary(self.state(("x" * 90 + ".zip", "downloading", 999, None)))
+        self.assertEqual(lines[1], "999 bytes downloaded")
+        self.assertTrue(lines[2].strip().endswith(".zip"))
+        self.assertLess(len(lines[2]), 45)
 
 
 if __name__ == "__main__":

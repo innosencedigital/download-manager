@@ -60,6 +60,8 @@ The **connections** menu on each download changes how many it uses, from 1 to 16
 
 **Parallel downloads** in the top right sets how many files download at once (1 to 10). To share a speed limit between all downloads, turn on **Settings, Limit download speed**.
 
+Closing the window doesn't quit Download Manager. Downloads carry on, and its icon stays in the menu bar at the top of the screen. While something is downloading, the total speed is shown beside it. Click it to see how many files are downloading, how much has arrived and how far along each one is, or to open the window again. To quit, choose **Quit Download Manager** there, or press Command-Q in the window.
+
 The sun or moon button in the top right switches between light and dark. **Settings, Appearance** can also follow macOS.
 
 Your Mac stays awake while something is downloading. To change that, turn off **Settings, Keep Mac awake while downloading**.
@@ -111,7 +113,7 @@ Because it covers all sites, the browser warns that the extension can read and c
 
 ## Limits
 
-- Download Manager has to be open for downloads and scheduled starts to run. Closing the window quits it, and it carries on when you open it again.
+- Download Manager has to be open for downloads and scheduled starts to run. You can close its window, but if you quit, downloads wait until you open it again.
 - Some servers can't resume. Download Manager says so on the download, and pausing one of those starts it again from zero.
 - It downloads ordinary web files. It doesn't do torrents or save streaming video.
 

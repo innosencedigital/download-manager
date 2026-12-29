@@ -10,7 +10,8 @@
 #   HAUL_NOTARY_PROFILE   a profile saved with: xcrun notarytool store-credentials
 set -euo pipefail
 cd "$(dirname "$0")"
-export HAUL_VERSION=1.0
+HAUL_VERSION="${HAUL_VERSION:-$(cat VERSION)}"   # releases on GitHub set the full number
+export HAUL_VERSION
 [ "$(uname)" = Darwin ] || { echo "This has to run on a Mac."; exit 1; }
 
 INSTALL=""

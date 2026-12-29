@@ -23,7 +23,17 @@ You need Python 3.9 or later to build it. The one from [python.org](https://www.
 
 This builds `Haul.app`, puts it in the Applications folder inside your home folder and opens it. macOS will ask to let it use your Downloads folder. To update after changing the code, quit Haul and run the script again.
 
+## Releases
+
+Each push to `main` that changes the app publishes a new release on GitHub. It takes a few minutes. GitHub runs the tests, builds the DMG for Apple silicon and lists what changed. If a test fails, nothing is published. Changes to the documents alone don't make a release.
+
+- **Version number:** `VERSION` holds the first two numbers, and the third goes up by itself: 1.0.0, 1.0.1, 1.0.2. For a bigger update, change `VERSION` to `1.1` and the next release is 1.1.0.
+- **Release notes:** they come from your commit messages since the last release. The first line becomes a heading and the lines below it become the details, so write them for the people who use Haul.
+- **Release without a push:** on GitHub, open Actions, Release, and choose Run workflow.
+
 ## Share it
+
+Send the DMG from a release, or build one yourself:
 
 ```bash
 ./build.sh

@@ -1,0 +1,73 @@
+# On each push to main that changes the app: test it, build the DMG, and publish
+# both the DMG and the release notes under the next version number.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "tools/**", ".claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time, so two pushes can't take the same version number.
+concurrency:
+  group: release
+
+jobs:
+  test:
+    runs-on: ubuntu-latest        # the engine runs anywhere, and Mac time costs more
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m unittest discover tests -v
+
+  release:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15             # Apple silicon
+    timeout-minutes: 20
+    permissions:
+      contents: write             # to publish the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0          # the notes need the full history and its tags
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"  # the python.org build, so the app runs on older macOS too
+
+      - name: Choose the version number
+        run: |
+          version=$(python packaging/release.py version)
+          [ -n "$version" ] || echo "This commit has already been released."
+          echo "HAUL_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build the DMG
+        if: env.HAUL_VERSION != ''
+        run: ./build.sh
+
+      - name: Check that the app starts
+        if: env.HAUL_VERSION != ''
+        run: |
+          export HAUL_DATA="$RUNNER_TEMP/haul" HAUL_PORT=47999
+          dist/Haul.app/Contents/MacOS/Haul &
+          app=$!
+          curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-connrefused \
+            --output /dev/null http://127.0.0.1:47999/theme.js
+          kill -0 $app
+          kill -9 $app
+
+      - name: Publish the release
+        if: env.HAUL_VERSION != ''
+        run: |
+          python packaging/release.py notes "$HAUL_VERSION" dist/Haul.app > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          gh release create "v$HAUL_VERSION" "dist/Haul-$HAUL_VERSION-arm64.dmg" \
+            --target "$GITHUB_SHA" --title "Haul $HAUL_VERSION" --notes-file notes.md

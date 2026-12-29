@@ -5,7 +5,7 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 ## Commands
 
 - Set up `.venv` and run from source: `./dev.sh` (data in `.dev-data`, port 47616)
-- Test: `./dev.sh test` (about 35 seconds, no network needed)
+- Test: `./dev.sh test` (about 2 minutes, no network needed)
 - Install it on this Mac: `./install.sh`
 - Build a DMG to share: `./build.sh` (output in `dist/`, Mac only)
 
@@ -19,6 +19,7 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 - `.claude/skills/`: how to test Haul and how to change its interface.
 - `packaging/`: PyInstaller recipe, entry point and entitlements. New files the app needs at run time must be added to `datas` in `Haul.spec`.
 - `tools/ps5_speed_test.py`: stand-alone FTP upload test for `docs/PS5-UPLOAD-PLAN.md`. Not part of the app.
+- `.github/workflows/release.yml`: tests, builds and publishes a release on each push to `main` that changes the app. `packaging/release.py` picks the version (`VERSION` plus a third number) and writes the notes from commit messages, so write those for people who use Haul: a short title, then `- ` details.
 - `tests/test_haul.py`: includes a test server that drops, limits and changes files.
 
 ## Rules that protect people's files

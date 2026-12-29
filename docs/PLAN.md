@@ -19,7 +19,9 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - [x] Browser extension that falls back to the browser
 - [x] Automated tests
 - [x] Self-contained app and DMG build script
-- [ ] First run of `install.sh`, `build.sh` and the app window on a real Mac
+- [x] A release on GitHub for each push to `main`: version number, DMG and notes
+- [x] First run of `build.sh` and the app window on a real Mac
+- [ ] First run of `install.sh`
 - [ ] Extension checked in everyday Chrome on the Mac
 
 ## Decisions
@@ -38,13 +40,13 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 ## Still to check on a real Mac
 
 - The first click on Resume after switching to another app
-- `install.sh` and `build.sh`
+- `install.sh`
 - `tools/ps5_speed_test.py` against the PS5
 
 ## Ideas for later
 
 - Send files to a PS5 over FTP: see `PS5-UPLOAD-PLAN.md`
-- Build Apple silicon and Intel DMGs automatically on GitHub
+- Build an Intel DMG in each release too
 - Keep running in the menu bar when the window is closed
 - Change the start time of a download already in the list
 - Replace an expired link without losing progress

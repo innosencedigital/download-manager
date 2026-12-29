@@ -55,6 +55,7 @@ Nothing of yours goes into the DMG. Each person gets their own settings, history
 | Stop | Keeps your progress, but **Resume all** leaves it alone. |
 | Resume | Carries on from where it left off. |
 | Delete | Unfinished: removes it and its partial file. Finished: removes the entry, and moves the file to the Bin only if you choose that. |
+| Rename | Changes the name, even while downloading. The extension is added if you leave it off. If the download has finished, the file itself is renamed. |
 | Open | Opens the finished file. |
 
 **Show parts** opens a view of each connection: how much of its part has arrived, its speed and any problem. If a part fails, the others carry on and Haul tries it again when a connection is free. **Retry** tries it straight away.

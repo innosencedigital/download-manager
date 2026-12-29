@@ -30,6 +30,7 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 - A runner may change its item only while `engine.runners[id] is self`. Otherwise it has been paused or replaced.
 - Resumed requests send `If-Range`, and the reply's offset and size are checked. Never join parts from two versions of a file.
 - Never overwrite an existing file. Use `_free_name`.
+- Renaming an unfinished download changes only its name, never its part file. `_names_in_use` keeps other downloads off that part file.
 - Deleting a finished download keeps its file unless the person chose the Bin.
 
 ## Rules that keep the window reliable

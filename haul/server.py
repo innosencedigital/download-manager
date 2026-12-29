@@ -159,7 +159,8 @@ def make_server(engine, token, port, extension_dir, show_window=lambda: None,
             if path == "/api/choose_folder":
                 return {"folder": choose_folder(engine.settings["folder"])}
             if path == "/api/reveal_extension":
-                return reveal(os.path.join(extension_dir, "manifest.json"))
+                # The folder itself, not a file in it: people drag it to Chrome.
+                return reveal(extension_dir)
             bits = path.split("/")
             if len(bits) == 5 and bits[2] == "item":
                 item_id, verb = bits[3], bits[4]

@@ -53,41 +53,64 @@
   </section>
 
   <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-    <div class="field">
-      <label for="s-folder">Save downloads in</label>
-      <div class="inline"><input type="text" id="s-folder" spellcheck="false"><button type="button" class="quiet" id="choose">Choose folder</button></div>
+    <h2 id="g-downloads">Downloads</h2>
+    <div class="card" role="group" aria-labelledby="g-downloads">
+      <div class="set stack">
+        <div><label for="s-folder">Save downloads in</label><p class="hint">Downloads already in the list stay where they are.</p></div>
+        <div class="inline"><input type="text" id="s-folder" spellcheck="false"><button type="button" class="quiet" id="choose">Choose folder</button></div>
+      </div>
+      <div class="set">
+        <div><label for="s-parallel">Parallel downloads</label><p class="hint" id="h-parallel">How many files download at once, from 1 to 10. The rest wait in the queue.</p></div>
+        <div class="stepper">
+          <button type="button" data-by="-1" aria-label="Fewer parallel downloads">&minus;</button>
+          <input type="number" id="s-parallel" min="1" max="10" aria-describedby="h-parallel">
+          <button type="button" data-by="1" aria-label="More parallel downloads">+</button>
+        </div>
+      </div>
+      <div class="set">
+        <div><label for="s-conns">Connections per download</label><p class="hint" id="h-conns">How many parts each new file is split into, from 1 to 16. Some servers refuse high numbers.</p></div>
+        <div class="stepper">
+          <button type="button" data-by="-1" aria-label="Fewer connections">&minus;</button>
+          <input type="number" id="s-conns" min="1" max="16" aria-describedby="h-conns">
+          <button type="button" data-by="1" aria-label="More connections">+</button>
+        </div>
+      </div>
+      <div class="set">
+        <div><label for="s-limited">Limit download speed</label><p class="hint" id="h-limit">Shared between all downloads.</p></div>
+        <div class="inline">
+          <span class="inline" id="limit-box" hidden><input type="number" id="s-limit" min="0" step="0.1" aria-label="Speed limit in MB per second"> MB per second</span>
+          <input type="checkbox" role="switch" class="switch" id="s-limited" aria-describedby="h-limit">
+        </div>
+      </div>
     </div>
-    <div class="field">
-      <label for="s-parallel">Parallel downloads</label>
-      <input type="number" id="s-parallel" min="1" max="10">
-      <p class="hint">How many files download at once, from 1 to 10. The rest wait in the queue.</p>
+
+    <h2 id="g-mac">This Mac</h2>
+    <div class="card" role="group" aria-labelledby="g-mac">
+      <div class="set">
+        <div id="l-theme">Appearance</div>
+        <div class="choices" id="s-theme" role="radiogroup" aria-labelledby="l-theme">
+          <label><input type="radio" name="theme" value="system"><span>Same as macOS</span></label>
+          <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+        </div>
+      </div>
+      <div class="set">
+        <div><label for="s-awake">Keep Mac awake while downloading</label><p class="hint" id="h-awake">Your screen can still turn off. Closing a laptop's lid still puts it to sleep.</p></div>
+        <input type="checkbox" role="switch" class="switch" id="s-awake" aria-describedby="h-awake">
+      </div>
     </div>
-    <div class="field">
-      <label for="s-conns">Connections per download</label>
-      <input type="number" id="s-conns" min="1" max="16">
-      <p class="hint">How many parts each new file is split into, from 1 to 16. Some servers refuse high numbers.</p>
-    </div>
-    <div class="field">
-      <label for="s-limit">Speed limit</label>
-      <div class="inline"><input type="number" id="s-limit" min="0" step="0.1"><span>MB per second, for all downloads together. 0 means no limit.</span></div>
-    </div>
-    <div class="field">
-      <label for="s-theme">Appearance</label>
-      <select id="s-theme"><option value="system">Same as macOS</option><option value="light">Light</option><option value="dark">Dark</option></select>
-    </div>
-    <div class="field">
-      <label class="check"><input type="checkbox" id="s-awake"> Keep Mac awake while downloading</label>
-      <p class="hint">Your screen can still turn off. Closing a laptop's lid still puts it to sleep.</p>
-    </div>
-    <div class="field">
-      <h2>Browser extension</h2>
-      <p>Works in Chrome, Edge, Brave and Arc. Set it up once:</p>
-      <ol>
-        <li>Open <code>chrome://extensions</code> and turn on Developer mode.</li>
-        <li>Show the extension folder with the button below.</li>
+
+    <h2 id="g-ext">Browser extension</h2>
+    <div class="card" role="group" aria-labelledby="g-ext">
+      <div class="set">
+        <div>Send downloads here from your browser<p class="hint">Works in Chrome, Edge, Brave and Arc. Set it up once.</p></div>
+        <button type="button" class="quiet" id="ext">Show extension folder</button>
+      </div>
+      <ol class="steps">
+        <li>Open <code>chrome://extensions</code> in your browser and turn on Developer mode.</li>
+        <li>Press Show extension folder.</li>
         <li>Drag the <code>extension</code> folder onto the Extensions page.</li>
       </ol>
-      <button type="button" class="quiet" id="ext">Show extension folder</button>
     </div>
   </section>
 </main>

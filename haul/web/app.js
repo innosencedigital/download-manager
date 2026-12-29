@@ -432,8 +432,15 @@ systemDark.addEventListener("change", () => state && showTheme(state.settings.th
 function fillSettings() {
   const s = state.settings;
   $("s-folder").value = s.folder; $("s-parallel").value = s.max_parallel;
-  $("s-conns").value = s.connections; $("s-limit").value = +(s.speed_limit_kb * 1024 / 1e6).toFixed(2);
-  $("s-theme").value = s.theme; $("s-awake").checked = s.keep_awake;
+  $("s-conns").value = s.connections; $("s-awake").checked = s.keep_awake;
+  $("s-limited").checked = s.speed_limit_kb > 0;
+  $("limit-box").hidden = !s.speed_limit_kb;
+  if (s.speed_limit_kb) $("s-limit").value = +(s.speed_limit_kb * 1024 / 1e6).toFixed(2);
+  for (const r of $("s-theme").querySelectorAll("input")) r.checked = r.value === s.theme;
+  for (const b of $("settings").querySelectorAll(".stepper button")) {
+    const field = b.parentNode.querySelector("input");
+    b.disabled = +b.dataset.by < 0 ? +field.value <= +field.min : +field.value >= +field.max;
+  }
   settingsLoaded = true;
 }
 function show(name) {
@@ -466,13 +473,11 @@ $("add").onsubmit = async e => {
   });
   if (r) { $("urls").value = ""; $("start").value = ""; grow(); if (view !== "active") show("all"); }
 };
-const parallel = by => act("settings", { max_parallel: state.settings.max_parallel + by });
+const parallel = by => act("settings", { max_parallel: state.settings.max_parallel + by }).then(fillSettings);
 $("less").onclick = () => parallel(-1);
 $("plus").onclick = () => parallel(1);
-$("theme").onclick = () => act("settings", { theme: $("theme").dataset.to }).then(() => {
-  if (view === "settings") fillSettings();
-});
-$("s-theme").onchange = e => act("settings", { theme: e.target.value });
+$("theme").onclick = () => act("settings", { theme: $("theme").dataset.to }).then(fillSettings);
+$("s-theme").onchange = e => saveSetting("theme", e.target.value);
 $("pause-all").onclick = () => act("pause_all");
 $("resume-all").onclick = () => act("resume_all");
 $("search").oninput = draw;
@@ -488,13 +493,25 @@ $("clear").onclick = async () => {           // second click confirms
   await act("history/clear");
 };
 async function saveSetting(key, value) {
-  if (await act("settings", { [key]: value })) toast("Saved.");
+  await act("settings", { [key]: value });
   fillSettings();
 }
+for (const b of $("settings").querySelectorAll(".stepper button")) b.onclick = () => {
+  const field = b.parentNode.querySelector("input");
+  field.value = +field.value + +b.dataset.by;
+  field.dispatchEvent(new Event("change"));
+};
 $("s-folder").onchange = e => saveSetting("folder", e.target.value);
 $("s-parallel").onchange = e => saveSetting("max_parallel", +e.target.value || 1);
 $("s-conns").onchange = async e => { await saveSetting("connections", +e.target.value || 1); $("conns").value = state.settings.connections; };
-$("s-limit").onchange = e => saveSetting("speed_limit_kb", Math.round(+e.target.value * 1e6 / 1024));
+const saveLimit = mb => saveSetting("speed_limit_kb", Math.round(mb * 1e6 / 1024));
+$("s-limit").onchange = e => saveLimit(+e.target.value);
+// Turning the limit back on brings back the last one used since the window opened.
+$("s-limited").onchange = async e => {
+  if (!e.target.checked) return saveLimit(0);
+  await saveLimit(+$("s-limit").value || 5);
+  $("s-limit").select();
+};
 $("s-awake").onchange = e => saveSetting("keep_awake", e.target.checked);
 $("choose").onclick = async () => {
   const r = await act("choose_folder");

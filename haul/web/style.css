@@ -10,12 +10,12 @@
 }
 :root[data-theme=dark] {
   color-scheme: dark;
-  --paper: #162127; --sheet: #1d2b32; --ink: #e4edf0; --soft: #9db0b7;
-  --line: #32444c; --water: #4cb8c4; --water-ink: #0b2126; --trough: #2f424a;
-  --amber: #f5bd5c; --amber-bar: #f5bd5c; --amber-bg: #46371a; --rust: #ff9d8c; --rust-bg: #4f2b27;
-  --blue: #86b7ff; --blue-bg: #213c62; --green: #6fdc98; --green-bg: #1b4430;
-  --violet: #c0a5ff; --violet-bg: #3a2f5e; --pink: #ff9ccb; --pink-bg: #532841;
-  --water-bg: #154249; --slate-bg: #2f4048;
+  --paper: #18181a; --sheet: #212124; --ink: #ededf0; --soft: #a9a9b2;
+  --line: #3a3a3f; --water: #5aa9ff; --water-ink: #06182b; --trough: #37373c;
+  --amber: #f5bd5c; --amber-bar: #f5bd5c; --amber-bg: #443618; --rust: #ff9d8c; --rust-bg: #4d2b27;
+  --blue: #86b7ff; --blue-bg: #223a5e; --green: #6fdc98; --green-bg: #1c412e;
+  --violet: #c0a5ff; --violet-bg: #3a2f5c; --pink: #ff9ccb; --pink-bg: #50283f;
+  --water-bg: #1d3450; --slate-bg: #37373c;
   --lift: 0 1px 2px rgb(0 0 0 / .3);
 }
 * { box-sizing: border-box; }

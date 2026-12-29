@@ -48,7 +48,7 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 
 ## Style
 
-- Colours live at the top of `haul/web/style.css`, once for light and once for dark. Each kind of detail keeps one colour everywhere: size blue, speed green, time left amber, time elapsed violet. Each state sets `--tone`: downloading teal, paused amber, failed red, finished green, scheduled violet.
+- Colours live at the top of `haul/web/style.css`, once for light and once for dark. Each kind of detail keeps one colour everywhere: size blue, speed green, time left amber, time elapsed violet. Each state sets `--tone`: downloading the accent (`--water`: teal in light, blue in dark), paused amber, failed red, finished green, scheduled violet.
 - Text and label colours need a contrast of at least 4.5 to 1 in both themes.
 - Support Python 3.9: no `match`, no `X | None` annotations.
 - The engine and server use the standard library only (`certifi` is optional).

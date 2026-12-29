@@ -10,7 +10,7 @@ import threading
 import urllib.request
 import webbrowser
 
-from . import ABOUT
+from . import ABOUT, menubar
 from .engine import Engine
 from .server import WEB, make_server
 
@@ -181,6 +181,7 @@ def main():
                 accept_first_click()
                 match_title_bar(engine.settings["theme"])
                 activity = stay_responsive()     # noqa: F841 (lasts while referenced)
+                icon = menubar.add(engine, show)   # noqa: F841 (same)
             window.append(webview.create_window("Download Manager", url, width=960, height=680,
                                                 min_size=(560, 420)))
             webview.start()

@@ -15,6 +15,7 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - [x] Change the number of connections while a download is running
 - [x] Rename a download, before, during or after
 - [x] Light, dark or same as macOS
+- [x] Menu bar icon that shows progress, opens the window, and keeps downloads going when it is closed
 - [x] List of all downloads, with search, open and delete
 - [x] History that survives restarts
 - [x] Browser extension that falls back to the browser
@@ -36,6 +37,7 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 | Plain HTML and CSS, not React, shadcn/ui or Tailwind | Four screens don't justify a build step and extra packages to keep updated |
 | SQLite, saved once a second | A crash costs about a second of progress |
 | Extension pauses the browser's copy until Download Manager accepts | A failed hand-off never loses a download |
+| Closing the window hides it, Quit ends the app | The menu bar icon needs the app running, and downloads shouldn't stop because a window closed |
 | Stop keeps progress, Delete discards it | Only the button named Delete can lose anything |
 
 ## Still to check on a real Mac
@@ -48,7 +50,6 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 
 - Send files to a PS5 over FTP: see `PS5-UPLOAD-PLAN.md`
 - Build an Intel DMG in each release too
-- Keep running in the menu bar when the window is closed
 - Change the start time of a download already in the list
 - Replace an expired link without losing progress
 - Check a file against a published checksum

@@ -34,7 +34,7 @@ Paste one or more links at the top and press **Download**. **Options** sets a st
 | Stop | Keeps your progress, but **Resume all** leaves it alone. |
 | Resume | Carries on from where it left off. |
 | Delete | Unfinished: removes it and its partial file. Finished: removes the entry, and moves the file to the Bin only if you choose that. |
-| Rename | Changes the name, even while downloading. The ending, such as `.zip`, is added if you leave it off. If the download has finished, the file itself is renamed. |
+| Rename | Changes the name, even while downloading. The ending, such as `.zip`, is added if you leave it off. The file in your folder is renamed straight away. Until the download finishes, its name also ends in `.haulpart`. |
 | Open | Opens the finished file. |
 
 <picture>
@@ -109,7 +109,7 @@ Because it covers all sites, the browser warns that the extension can read and c
 
 ## Check your version
 
-**Settings, About** shows the version you have and when it was released. The extension's pop-up shows the same at the bottom. If the app is newer than the extension, the pop-up asks you to press reload in `chrome://extensions`.
+The window's title shows the version you have. **Settings, About** also shows when it was released. The extension's pop-up shows the same at the bottom. If the app is newer than the extension, the pop-up asks you to press reload in `chrome://extensions`.
 
 ## Limits
 

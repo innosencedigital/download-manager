@@ -7,7 +7,7 @@ The app used to be called Haul. Use Download Manager in anything people see. Kee
 ## Commands
 
 - Set up `.venv` and run from source: `./dev.sh` (data in `.dev-data`, port 47616)
-- Test: `./dev.sh test` (about 2 minutes, no network needed)
+- Test: `./dev.sh test` (under a minute, no network needed)
 - Install it on this Mac: `./install.sh`
 - Build a DMG to share: `./build.sh` (output in `dist/`, Mac only)
 
@@ -39,7 +39,7 @@ The app used to be called Haul. Use Download Manager in anything people see. Kee
 - A runner may change its item only while `engine.runners[id] is self`. Otherwise it has been paused or replaced.
 - Resumed requests send `If-Range`, and the reply's offset and size are checked. Never join parts from two versions of a file.
 - Never overwrite an existing file. Use `_free_name`.
-- Renaming an unfinished download changes only its name, never its part file. `_names_in_use` keeps other downloads off that part file.
+- Renaming an unfinished download renames its part file too, through `_move_part`, which saves both names first so quitting partway loses nothing. Open or look for a part file only under `Engine.lock`, or a rename could move it in between. `_names_in_use` keeps other downloads off it.
 - Deleting a finished download keeps its file unless the person chose the Bin.
 
 ## Rules that keep the window reliable

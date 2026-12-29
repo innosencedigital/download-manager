@@ -11,5 +11,6 @@ description: Change how Haul's window looks or behaves, including wording, colou
 - The list refreshes every half second through `sync()`, which updates rows in place. Don't rebuild rows, or open menus and keyboard focus will be lost.
 - A new action needs a method in `engine.py`, a route in `Handler.act` in `server.py`, and a button in `makeDownload` or `makeHistory`.
 - A new setting needs a value in `DEFAULTS`, a range in `LIMITS`, a branch in `update_settings` if it isn't a number, and a field in `index.html`.
+- Details that change while downloading have a `min-width` in `style.css`, so the row stays still. Give a new one the same.
 - Buttons say what they do. Anything that discards progress or a file asks first, in the row.
 - Check light and dark mode, a 560-pixel-wide window, and keyboard-only use.

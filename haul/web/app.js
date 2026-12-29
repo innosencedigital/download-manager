@@ -51,6 +51,12 @@ function elapsed(s) {
   if (s < 3600) return Math.floor(s / 60) + " min " + s % 60 + " sec";
   return Math.floor(s / 3600) + " hr " + Math.floor(s % 3600 / 60) + " min";
 }
+// For a time that is still counting: 0:07, 56:27, 1:02:03. It hardly changes width.
+function clock(s) {
+  s = Math.round(s);
+  const two = n => String(n).padStart(2, "0"), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return (h ? h + ":" + two(m) : m) + ":" + two(s % 60);
+}
 const when = t => new Date(t * 1000).toLocaleString("en-GB",
   { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -59,7 +65,7 @@ function facts(d) {
   const pct = d.size && ["pct", Math.floor(d.done / d.size * 100) + "%"];
   const amount = d.size ? ["size", size(d.done), "of " + size(d.size)]
     : d.done > 0 && ["size", size(d.done), "so far"];
-  const spent = d.seconds >= 1 && ["elapsed", elapsed(d.seconds), "elapsed"];
+  const spent = d.seconds >= 1 && ["elapsed", clock(d.seconds), "elapsed"];
   const held = d.parts.filter(p => p.state === "paused").length;
   const parked = held > 0 && ["hold", held, held === 1 ? "part paused" : "parts paused"];
   const chip = text => ["status", text], note = text => ["note", "", text];
@@ -68,7 +74,7 @@ function facts(d) {
       if (!d.known) return [chip("Connecting"), d.error && note(d.error)];
       return [chip(d.error ? "Reconnecting" : "Downloading"), pct, amount,
         ["speed", size(Math.round(d.speed)) + "/s"],
-        d.size && d.speed > 0 && ["left", span((d.size - d.done) / d.speed), "left"], spent,
+        d.size && ["left", d.speed > 0 ? span((d.size - d.done) / d.speed) : "\u2013", "left"], spent,
         d.connections < d.limit && ["links", d.connections, "of " + d.limit + " connected"], parked,
         !d.resumable && note("Pausing will start this file again from zero")];
     }

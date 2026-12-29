@@ -70,12 +70,12 @@ ul { list-style: none; margin: 0; padding: 0; }
 li.row { padding: 16px 20px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 0 13px; align-items: center; }
 .tile { grid-row: 1 / 3; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 9px; background: var(--trough); color: var(--water); font-size: 11.5px; font-weight: 700; }
 .name { grid-column: 2; font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row > .acts { grid-column: 3; grid-row: 1 / 3; }
+.row > .acts { grid-column: 3; grid-row: 1; }
 .acts { display: flex; gap: 6px; align-items: center; }
 .acts button { border: 1px solid var(--line); background: var(--sheet); box-shadow: var(--lift); font-size: 13px; padding: 3px 11px; min-height: 30px; }
 .acts button.icon { width: 30px; padding: 0; color: var(--soft); }
 .acts button.icon:hover { color: var(--ink); }
-.meta { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 16px; margin-top: 3px; color: var(--soft); font-size: 13px; }
+.meta { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 16px; margin-top: 3px; color: var(--soft); font-size: 13px; }
 .fact { display: inline-flex; align-items: center; gap: 5px; white-space: pre; }
 .fact b { font-weight: 650; }
 .fact > span { margin-left: -5px; }
@@ -87,6 +87,12 @@ li.row { padding: 16px 20px; border-bottom: 1px solid var(--line); display: grid
 .fact.elapsed b, .fact.elapsed svg { color: var(--violet); }
 .fact.links b { color: var(--water); }
 .fact.hold b { color: var(--amber); }
+/* Room for the longest usual value, so a changing number doesn't move the ones after it. */
+.downloading .fact.pct { min-width: 42px; }
+.downloading .fact.size { min-width: 156px; }
+.downloading .fact.speed, #total .fact.speed { min-width: 90px; }
+.downloading .fact.left { min-width: 134px; }
+.downloading .fact.elapsed { min-width: 126px; }
 .fact.note { white-space: normal; }
 .error .fact.note { color: var(--rust); }
 .fact.status b { padding: 1px 9px; border-radius: 99px; background: var(--tone-bg); color: var(--tone); font-size: 12px; }

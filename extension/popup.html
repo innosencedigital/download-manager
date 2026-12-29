@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en-GB"><meta charset="utf-8"><title>Haul</title>
+<style>
+:root { color-scheme: light dark; }
+body { width: 250px; margin: 14px; font: 13px/1.45 -apple-system, sans-serif; }
+p { margin: 0 0 12px; } label { display: block; margin-bottom: 10px; }
+input[type=number] { width: 58px; font: inherit; }
+</style>
+<p id="status" role="status">Checking for Haul</p>
+<label><input type="checkbox" id="enabled"> Send new downloads to Haul</label>
+<label>Leave files under <input type="number" id="minMB" min="0" step="1"> MB to the browser</label>
+<script src="popup.js"></script>
+</html>

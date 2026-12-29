@@ -1,0 +1,377 @@
+"""Run with: python3 -m unittest discover tests -v"""
+import hashlib
+import json
+import os
+import random
+import re
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from haul import engine as eng                                   # noqa: E402
+from haul.server import make_server                              # noqa: E402
+
+DATA = random.Random(1).randbytes(12 * 1024 * 1024)
+
+
+class Site(ThreadingHTTPServer):
+    """A file server that can be slow, flaky, limited or old-fashioned."""
+    daemon_threads = True
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), SiteHandler)
+        self.reset()
+        self.base = "http://127.0.0.1:%d" % self.server_port
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def reset(self):
+        self.etag, self.down, self.data = '"v1"', False, DATA
+        self.live, self.peak = {}, {}   # connections per path, now and at most
+        self.ranges, self.cookies = [], []
+        self.lock = threading.Lock()
+
+    def handle_error(self, *a):
+        pass
+
+
+class SiteHandler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        s, path = self.server, self.path
+        live = s.live
+        s.cookies.append((path, self.headers.get("Cookie")))
+        if s.down:
+            self.connection.close()
+            return
+        if path.startswith("/away"):
+            self.send_response(302)
+            self.send_header("Location", s.base.replace("127.0.0.1", "localhost") + "/file.bin")
+            self.end_headers()
+            return
+        if path.startswith("/missing"):
+            return self.send_error(404)
+        data = b"" if "empty" in path else s.data
+        rng = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        if self.headers.get("If-Range") not in (None, s.etag):
+            rng = None
+        if "norange" in path or "chunked" in path:
+            rng = None
+        lo, hi = 0, len(data)
+        if rng:
+            lo = int(rng[1])
+            hi = min(len(data), int(rng[2]) + 1 if rng[2] else len(data))
+            if lo >= len(data):
+                return self.send_error(416)
+        real = hi - lo > 1
+        with s.lock:
+            if "limited" in path and real and live.get(path, 0) >= 2:
+                busy = True
+            else:
+                busy = False
+                live[path] = live.get(path, 0) + real
+                s.peak[path] = max(s.peak.get(path, 0), live[path])
+                if real:
+                    s.ranges.append(lo)
+        if busy:
+            return self.send_error(503)
+        try:
+            self.send_response(206 if rng else 200)
+            if rng:
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (lo, hi - 1, len(data)))
+            self.send_header("ETag", s.etag)
+            if "named" in path:
+                self.send_header("Content-Disposition",
+                                 "attachment; filename=\"x.zip\"; filename*=UTF-8''..%2Fr%C3%A9sum%C3%A9.zip")
+            if "page" in path:
+                self.send_header("Content-Type", "text/html")
+            if "chunked" not in path:
+                self.send_header("Content-Length", str(hi - lo))
+            self.end_headers()
+            left = 700_000 if "flaky" in path else None
+            while lo < hi and not s.down:
+                piece = data[lo:min(hi, lo + 32768)]
+                self.wfile.write(piece)
+                lo += len(piece)
+                if "slow" in path:
+                    time.sleep(0.02)
+                if left is not None:
+                    left -= len(piece)
+                    if left <= 0:
+                        break
+        except OSError:
+            pass
+        finally:
+            with s.lock:
+                live[path] -= real
+            self.close_connection = True
+
+
+class Base(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.site = Site()
+
+    def setUp(self):
+        self.site.reset()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.out = os.path.join(self.tmp.name, "out")
+        os.mkdir(self.out)
+        self.e = self.boot()
+
+    def boot(self):
+        e = eng.Engine(os.path.join(self.tmp.name, "data"))
+        e.update_settings({"folder": self.out})
+        return e
+
+    def tearDown(self):
+        self.e.close()
+        self.tmp.cleanup()
+
+    def add(self, path, **kw):
+        return self.e.add(self.site.base + path, **kw)
+
+    def until(self, test, secs=30):
+        end = time.time() + secs
+        while time.time() < end:
+            if test():
+                return
+            time.sleep(0.02)
+        self.fail("timed out: %s" % json.dumps(self.e.state()["items"])[:800])
+
+    def status(self, i):
+        return self.e.items[i]["status"]
+
+    def done_bytes(self, i):
+        return next((x["done"] for x in self.e.state()["items"] if x["id"] == i), 0)
+
+    def finish(self, i, data=DATA):
+        self.until(lambda: self.status(i) in ("completed", "error"))
+        self.assertEqual(self.status(i), "completed", self.e.items[i]["error"])
+        with open(self.e.items[i]["path"], "rb") as f:
+            self.assertEqual(hashlib.sha256(f.read()).digest(), hashlib.sha256(data).digest())
+        self.assertFalse([n for n in os.listdir(self.out) if n.endswith(eng.PART_SUFFIX)
+                          and self.e.items[i]["name"] in n])
+
+
+class Downloads(Base):
+    def test_multi_part(self):
+        self.finish(self.add("/slow.bin"))
+        self.assertGreater(self.site.peak["/slow.bin"], 4)
+
+    def test_pause_and_resume_keeps_progress(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 3_000_000)
+        self.e.pause(i)
+        kept, name = self.done_bytes(i), self.e.items[i]["part"]
+        with open(name, "rb") as f:
+            before = f.read()
+        time.sleep(0.5)
+        with open(name, "rb") as f:
+            self.assertEqual(before, f.read(), "file changed while paused")
+        self.assertEqual(self.done_bytes(i), kept)
+        self.site.ranges.clear()
+        self.e.resume(i)
+        self.finish(i)
+        self.assertNotIn(0, self.site.ranges)
+
+    def test_rapid_pause_resume(self):
+        i = self.add("/slow.bin")
+        for _ in range(15):
+            time.sleep(0.06)
+            self.e.pause(i)
+            self.e.resume(i)
+        self.finish(i)
+
+    def test_stop_keeps_progress_and_resume_all_skips_it(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 2_000_000)
+        self.e.stop(i)
+        kept = self.done_bytes(i)
+        self.e.resume_all()
+        time.sleep(0.7)
+        self.assertEqual((self.status(i), self.done_bytes(i)), ("stopped", kept))
+        self.e.resume(i)
+        self.finish(i)
+
+    def test_survives_quit(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 3_000_000)
+        self.e.close()
+        self.site.ranges.clear()
+        self.e = self.boot()
+        self.assertGreater(self.done_bytes(i), 2_900_000)
+        self.finish(i)
+        self.assertNotIn(0, self.site.ranges)
+
+    def test_dropped_connections(self):
+        self.finish(self.add("/flaky.bin"))
+
+    def test_outage_frees_slot_then_recovers(self):
+        self.e.give_up_after = 0.5
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 2_000_000)
+        self.site.down = True
+        self.until(lambda: self.e.items[i]["retry_at"])
+        self.assertEqual(self.e.state()["items"][0]["status"], "retrying")
+        self.site.down = False
+        self.e.resume(i)
+        self.finish(i)
+
+    def test_server_limits_connections(self):
+        self.finish(self.add("/limited-slow.bin"))
+        self.assertLessEqual(self.site.peak["/limited-slow.bin"], 2)
+
+    def test_no_range_support_and_unknown_size(self):
+        self.finish(self.add("/norange.bin"))
+        self.finish(self.add("/chunked.bin"))
+        self.finish(self.add("/empty.bin"), b"")
+
+    def test_changed_file_is_not_mixed(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 2_000_000)
+        self.e.pause(i)
+        self.site.etag, self.site.data = '"v2"', DATA[::-1]
+        self.e.resume(i)
+        self.until(lambda: self.status(i) == "error")
+        self.assertIn("changed", self.e.items[i]["error"])
+        self.e.restart(i)
+        self.finish(i, DATA[::-1])
+
+    def test_missing_file(self):
+        i = self.add("/missing.bin")
+        self.until(lambda: self.status(i) == "error")
+        self.assertIn("404", self.e.items[i]["error"])
+
+    def test_names(self):
+        a, b = self.add("/named"), self.add("/named")
+        self.finish(a)
+        self.finish(b)
+        self.assertEqual(sorted(os.listdir(self.out)), ["_résumé (2).zip", "_résumé.zip"])
+        self.assertEqual(eng.safe_name("../../etc/passwd"), "_.._etc_passwd")
+
+    def test_cookies_do_not_follow_redirects_to_other_sites(self):
+        self.finish(self.add("/away", headers={"Cookie": "secret=1"}))
+        seen = dict(self.site.cookies)
+        self.assertEqual(seen["/away"], "secret=1")
+        self.assertIsNone(seen["/file.bin"])
+
+
+class Queue(Base):
+    def running(self):
+        return self.e.state()["running"]
+
+    def test_parallel_limit(self):
+        self.e.update_settings({"max_parallel": 2, "connections": 1})
+        ids = [self.add("/slow%d.bin" % n) for n in range(5)]
+        self.until(lambda: self.running() == 2)
+        self.assertEqual(sum(self.status(i) == "queued" for i in ids), 3)
+        self.e.update_settings({"max_parallel": 4})
+        self.until(lambda: self.running() == 4)
+        self.until(lambda: all(self.e.items[i]["resumable"] for i in ids[:4]))
+        self.e.update_settings({"max_parallel": 1})
+        self.until(lambda: self.running() == 1)
+        self.assertEqual(self.status(ids[0]), "downloading")
+        self.e.update_settings({"max_parallel": 10, "connections": 99})
+        self.assertEqual(self.e.settings["connections"], 16)
+        for i in ids:
+            self.finish(i)
+
+    def test_priority(self):
+        self.e.update_settings({"max_parallel": 1})
+        first = self.add("/slow.bin")
+        self.until(lambda: self.running() == 1)
+        low, high = self.add("/a-slow.bin", priority=2), self.add("/b-slow.bin", priority=0)
+        self.e.delete(first)
+        self.until(lambda: self.status(high) == "downloading")
+        self.assertEqual(self.status(low), "queued")
+
+    def test_schedule(self):
+        i = self.add("/file.bin", start_at=time.time() + 1.5)
+        time.sleep(0.8)
+        self.assertEqual(self.e.state()["items"][0]["status"], "scheduled")
+        self.finish(i)
+
+    def test_speed_limit(self):
+        self.e.update_settings({"speed_limit_kb": 2000})
+        self.add("/a.bin")
+        self.add("/b.bin")
+        time.sleep(3)
+        got = sum(x["done"] for x in self.e.state()["items"])
+        self.assertLess(got, 2000 * 1024 * 3.6)
+        self.assertGreater(got, 2000 * 1024 * 1.8)
+
+    def test_history_and_delete(self):
+        i = self.add("/file.bin")
+        self.finish(i)
+        self.assertTrue(self.e.history("FILE")[0]["exists"])
+        self.assertEqual(self.e.history("nothing"), [])
+        self.e.close()
+        self.e = self.boot()
+        self.assertEqual(len(self.e.history()), 1)
+        self.e.delete(i)
+        self.assertEqual(self.e.history(), [])
+        self.assertEqual(os.listdir(self.out), ["file.bin"], "the file must be kept")
+        j = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(j) > 1_000_000)
+        self.e.delete(j)
+        time.sleep(0.3)
+        self.assertEqual(os.listdir(self.out), ["file.bin"], "partial file must go")
+
+
+class Api(Base):
+    def setUp(self):
+        super().setUp()
+        probe = ThreadingHTTPServer(("127.0.0.1", 0), SiteHandler)
+        self.port = probe.server_port
+        probe.server_close()
+        self.srv = make_server(self.e, "T" * 40, self.port, self.tmp.name)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        super().tearDown()
+
+    def call(self, path, body=None, token="T" * 40, host=None):
+        req = urllib.request.Request("http://127.0.0.1:%d%s" % (self.port, path),
+                                     data=None if body is None else json.dumps(body).encode(),
+                                     headers={"X-Haul-Token": token})
+        if host:
+            req.add_header("Host", host)
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read()
+
+    def test_access_control(self):
+        self.assertEqual(self.call("/api/state")[0], 200)
+        self.assertEqual(self.call("/api/state", token="wrong")[0], 401)
+        self.assertEqual(self.call("/api/add", {"urls": ["http://x"]}, token="")[0], 401)
+        self.assertEqual(self.call("/", host="evil.example")[0], 403)
+        self.assertEqual(self.call("/../engine.py")[0], 404)
+        self.assertEqual(self.call("/api/add", {"urls": ["file:///etc/passwd"]})[0], 400)
+
+    def test_handoff(self):
+        good = {"url": self.site.base + "/file.bin", "size": len(DATA), "mime": "x/y",
+                "headers": {"Cookie": "a=1", "Host": "evil"}}
+        self.assertEqual(self.call("/api/handoff", dict(good, size=5))[0], 400)
+        self.assertEqual(self.call("/api/handoff", dict(good, url=self.site.base + "/page"))[0], 400)
+        self.assertEqual(self.e.state()["items"], [])
+        code, body = self.call("/api/handoff", good)
+        self.assertEqual(code, 200)
+        self.finish(json.loads(body)["id"])
+        self.assertTrue(all(c == "a=1" for p, c in self.site.cookies if p == "/file.bin"))
+
+
+if __name__ == "__main__":
+    unittest.main()

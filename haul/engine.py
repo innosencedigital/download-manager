@@ -1,0 +1,833 @@
+"""Download engine: queue, multi-part transfers, pause/resume and history.
+
+Each running download has a Runner. The Runner owns a list of segments
+[start, pos, end) and a few worker threads. A worker takes a free segment, or
+splits the largest one still in progress, so every connection stays busy until
+the file is finished. Positions are saved to SQLite once a second, which is what
+lets a download continue after a quit, crash or dropped connection.
+"""
+import collections
+import errno
+import http.client
+import json
+import os
+import re
+import shutil
+import sqlite3
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from email.message import Message
+
+CHUNK = 128 * 1024
+MIN_SPLIT = 1024 * 1024        # never split a remainder smaller than this
+TIMEOUT = 30                   # seconds without data before reconnecting
+GIVE_UP_AFTER = 45             # seconds without progress before freeing the slot
+MAX_AUTO_RETRIES = 10
+PART_SUFFIX = ".haulpart"
+USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
+
+DEFAULTS = {
+    "folder": os.path.expanduser("~/Downloads"),
+    "max_parallel": 3,
+    "connections": 8,
+    "speed_limit_kb": 0,
+}
+LIMITS = {"max_parallel": (1, 10), "connections": (1, 16),
+          "speed_limit_kb": (0, 10_000_000)}
+
+UNFINISHED = ("queued", "downloading", "paused", "stopped", "error")
+
+
+class Fatal(Exception):
+    """An error that retrying will not fix."""
+
+
+class Busy(Exception):
+    """The server is refusing extra connections for now."""
+
+
+# ---------------------------------------------------------------- HTTP helpers
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if new.scheme not in ("http", "https"):
+            raise Fatal("The link redirects to an address that isn't a web page.")
+        out = super().redirect_request(req, fp, code, msg, headers, newurl)
+        # Never hand one site's cookies to another, or send them unencrypted.
+        if out and (old.netloc != new.netloc or old.scheme != new.scheme):
+            for h in ("Cookie", "Authorization", "Referer"):
+                out.remove_header(h)
+        return out
+
+
+def _ssl_context():
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+        ctx.load_verify_locations(certifi.where())
+    except ImportError:
+        pass
+    return ctx
+
+
+_opener = urllib.request.build_opener(
+    _Redirects(), urllib.request.HTTPSHandler(context=_ssl_context()))
+
+
+def clean_url(url):
+    url = (url or "").strip()
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        raise Fatal("That isn't a web link. It should start with http:// or https://")
+    netloc = parts.netloc
+    if not netloc.isascii():
+        netloc = netloc.encode("idna").decode("ascii")
+    safe = "%/:=&?~#+!$,;'@()*[]"
+    return urllib.parse.urlunsplit((
+        parts.scheme.lower(), netloc, urllib.parse.quote(parts.path, safe=safe),
+        urllib.parse.quote(parts.query, safe=safe), ""))
+
+
+def open_url(url, headers=None, byte_range=None, validator=None, timeout=TIMEOUT):
+    h = {"User-Agent": USER_AGENT, "Accept": "*/*", "Accept-Encoding": "identity"}
+    for k, v in (headers or {}).items():
+        if v and "\n" not in v and "\r" not in v:
+            h[k] = v
+    if byte_range:
+        h["Range"] = "bytes=%s" % byte_range
+        if validator:
+            h["If-Range"] = validator
+    try:
+        return _opener.open(urllib.request.Request(url, headers=h), timeout=timeout)
+    except urllib.error.HTTPError as e:
+        code = e.code
+        e.close()
+        if code in (408, 425, 429) or code in (500, 502, 503, 504):
+            raise Busy("The server is busy (error %d)." % code)
+        raise Fatal({
+            401: "The server wants you to sign in (error 401).",
+            403: "The server refused this link (error 403). It may have expired.",
+            404: "The file isn't there any more (error 404).",
+            410: "The file isn't there any more (error 410).",
+            416: "RANGE",
+        }.get(code, "The server returned error %d." % code))
+
+
+def filename_from(resp_headers, url):
+    name = None
+    cd = resp_headers.get("Content-Disposition")
+    if cd:
+        try:                                  # raw UTF-8 names arrive as latin-1
+            cd = cd.encode("latin-1").decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            pass
+        m = re.search(r"filename\*\s*=\s*([\w-]+)'[^']*'([^;]+)", cd, re.I)
+        if m:
+            try:
+                name = urllib.parse.unquote(m.group(2).strip().strip('"'), m.group(1))
+            except LookupError:
+                pass
+        if not name:
+            msg = Message()
+            msg["Content-Disposition"] = cd
+            got = msg.get_param("filename", header="Content-Disposition")
+            name = got if isinstance(got, str) else None
+    if not name:
+        path = urllib.parse.urlsplit(url).path
+        name = urllib.parse.unquote(path.rstrip("/").rsplit("/", 1)[-1])
+    return safe_name(name)
+
+
+def safe_name(name):
+    name = re.sub(r"[\x00-\x1f\x7f/\\:]", "_", name or "").strip().lstrip(".")
+    stem, ext = os.path.splitext(name)
+    if len(ext.encode()) > 20:
+        stem, ext = name, ""
+    stem = stem.encode()[:200].decode("utf-8", "ignore").strip()
+    return (stem + ext) if stem else "download" + ext
+
+
+def probe(url, headers=None, timeout=TIMEOUT):
+    """Ask for one byte to learn the size, name and whether parts are supported."""
+    try:
+        resp = open_url(url, headers, "0-0", timeout=timeout)
+    except Fatal as e:
+        if str(e) != "RANGE":
+            raise
+        resp = open_url(url, headers, timeout=timeout)   # empty files answer 416
+    with resp:
+        h = resp.headers
+        size, resumable = None, False
+        if resp.status == 206:
+            m = re.match(r"bytes\s+0-0/(\d+)", h.get("Content-Range", ""))
+            if m:
+                size, resumable = int(m.group(1)), True
+        elif (h.get("Content-Length") or "").isdigit() and not h.get("Content-Encoding"):
+            size = int(h["Content-Length"])
+        etag = h.get("ETag")
+        validator = etag if etag and not etag.startswith("W/") else h.get("Last-Modified")
+        return {"size": size, "resumable": resumable, "validator": validator,
+                "name": filename_from(h, resp.geturl()),
+                "mime": h.get_content_type()}
+
+
+# ---------------------------------------------------------------- speed limiter
+
+class Limiter:
+    """One shared allowance, so the limit covers all downloads together."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.rate = 0
+        self.next = 0.0
+
+    def chunk(self):
+        return min(CHUNK, max(4096, self.rate // 40)) if self.rate else CHUNK
+
+    def wait(self, n, stop):
+        with self.lock:
+            if not self.rate:
+                return
+            now = time.monotonic()
+            self.next = max(now, self.next) + n / self.rate
+            delay = self.next - now
+        stop.wait(delay)
+
+
+# ---------------------------------------------------------------- one download
+
+class Segment:
+    __slots__ = ("start", "pos", "end", "active")
+
+    def __init__(self, start, pos, end):
+        self.start, self.pos, self.end, self.active = start, pos, end, False
+
+    def left(self):
+        return float("inf") if self.end is None else self.end - self.pos
+
+
+class Runner(threading.Thread):
+    def __init__(self, engine, item):
+        super().__init__(daemon=True, name="runner-" + item["id"])
+        self.engine, self.item = engine, item
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.segments = [Segment(*s) for s in item.get("segments") or []]
+        self.fd = None
+        self.error = None
+        self.reason = ""
+        self.last_progress = time.monotonic()
+        self.samples = collections.deque(maxlen=12)
+        self.workers = []
+
+    # -- state read by the engine
+
+    def snapshot(self):
+        with self.lock:
+            return [[s.start, s.pos, s.end] for s in self.segments]
+
+    def live(self):
+        with self.lock:
+            return sum(s.active for s in self.segments)
+
+    def speed(self):
+        s = list(self.samples)
+        if len(s) < 2 or s[-1][0] <= s[0][0]:
+            return 0
+        return max(0, (s[-1][1] - s[0][1]) / (s[-1][0] - s[0][0]))
+
+    def halt(self):
+        """After this returns, nothing more is written to the file."""
+        self.stop.set()
+        with self.lock:
+            if self.fd is not None:
+                os.close(self.fd)
+                self.fd = None
+
+    # -- main thread of the download
+
+    def run(self):
+        try:
+            self._prepare()
+            if not self.stop.is_set():
+                self._transfer()
+        except (Fatal, Busy) as e:
+            self.error = e
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            self.error = e
+        self.engine._runner_done(self)
+
+    def _prepare(self):
+        it = self.item
+        part = it.get("part")
+        if self.segments and part and os.path.exists(part):
+            pass
+        else:
+            info = it.pop("probed", None) or probe(it["url"], it.get("headers"))
+            if self.stop.is_set():
+                return
+            self.engine._apply_probe(self, info)
+            size = it["size"]
+            self.segments = [Segment(0, 0, size)]
+        if it["size"]:
+            done = sum(s.pos - s.start for s in self.segments)
+            free = shutil.disk_usage(it["folder"]).free
+            if it["size"] - done > free:
+                raise Fatal("Not enough free space in the save folder.")
+        try:
+            fd = os.open(it["part"], os.O_RDWR | os.O_CREAT, 0o644)
+        except OSError as e:
+            raise Fatal("Can't write to the save folder: %s" % e.strerror)
+        with self.lock:
+            if self.stop.is_set():
+                os.close(fd)
+                return
+            self.fd = fd
+
+    def _transfer(self):
+        self.last_progress = time.monotonic()
+        n = self.item["connections"] if self.item["resumable"] else 1
+        if self.item["size"] and n > 1:
+            n = max(1, min(n, self.item["size"] // MIN_SPLIT))
+        self.workers = [threading.Thread(target=self._work, daemon=True) for _ in range(n)]
+        for w in self.workers:
+            w.start()
+        saved = 0
+        while any(w.is_alive() for w in self.workers):
+            for w in self.workers:
+                if w.is_alive():
+                    w.join(0.25)
+                    break
+            if self.stop.is_set():
+                return
+            now = time.monotonic()
+            total = sum(s[1] - s[0] for s in self.snapshot())
+            if not self.samples or now - self.samples[-1][0] >= 0.25:
+                self.samples.append((now, total))
+            if now - saved >= 1:
+                saved = now
+                self.engine._checkpoint(self)
+        if self.error is None and not self.stop.is_set():
+            if any(s.end is None or s.pos < s.end for s in self.segments):
+                raise ConnectionError("The connection was lost.")
+            os.fsync(self.fd)
+
+    # -- worker threads
+
+    def _take(self):
+        with self.lock:
+            free = [s for s in self.segments
+                    if not s.active and (s.end is None or s.pos < s.end)]
+            if free:
+                seg = min(free, key=lambda s: s.start)
+            else:
+                busy = [s for s in self.segments if s.active and s.end is not None]
+                big = max(busy, key=Segment.left, default=None)
+                if not big or not self.item["resumable"] or big.left() < 2 * MIN_SPLIT:
+                    return None
+                mid = big.pos + big.left() // 2
+                seg = Segment(mid, mid, big.end)
+                big.end = mid
+                self.segments.append(seg)
+            seg.active = True
+            return seg
+
+    def _work(self):
+        fails = 0
+        while not self.stop.is_set() and self.error is None:
+            seg = self._take()
+            if seg is None:
+                return
+            before = seg.pos
+            err = None
+            try:
+                self._fetch(seg)
+            except Exception as e:       # classified below; must never kill the app
+                err = e
+            with self.lock:
+                seg.active = False
+                others = any(s.active for s in self.segments)
+            if err is None or self.stop.is_set():
+                fails = 0
+                continue
+            if isinstance(err, (Fatal, Busy)) and others and not getattr(err, "whole", 0):
+                return                   # carry on with the connections that do work
+            network = isinstance(err, (Busy, OSError, http.client.HTTPException))
+            if not network or getattr(err, "disk", False):
+                self.error = err
+                return
+            fails = 0 if seg.pos > before else fails + 1
+            self.reason = str(err)
+            if time.monotonic() - self.last_progress > self.engine.give_up_after:
+                self.error = err
+                return
+            self.stop.wait(min(10, 0.5 * 2 ** fails))
+
+    def _fetch(self, seg):
+        it = self.item
+        if it["resumable"]:
+            with self.lock:
+                pos, end = seg.pos, seg.end
+            resp = open_url(it["url"], it.get("headers"), "%d-%d" % (pos, end - 1),
+                            it.get("validator"))
+            m = re.match(r"bytes\s+(\d+)-\d+/(\d+|\*)", resp.headers.get("Content-Range", ""))
+            if resp.status != 206 or not m or int(m.group(1)) != pos or \
+                    (m.group(2) != "*" and int(m.group(2)) != it["size"]):
+                resp.close()
+                e = Fatal("The file on the server has changed since this download "
+                          "started. Restart it to get the new version.")
+                e.whole = True
+                raise e
+        else:
+            resp = open_url(it["url"], it.get("headers"))
+            with self.lock:
+                seg.pos = 0              # this server can only send from the start
+        with resp:
+            while not self.stop.is_set() and self.error is None:
+                data = resp.read1(self.engine.limiter.chunk())
+                if not data:
+                    with self.lock:
+                        if seg.end is None:
+                            seg.end = it["size"] = seg.pos
+                        elif seg.pos < seg.end:
+                            raise ConnectionError("The connection was lost.")
+                    return
+                with self.lock:
+                    if self.stop.is_set() or self.fd is None:
+                        return
+                    if seg.end is not None:
+                        data = data[:seg.end - seg.pos]
+                    view = memoryview(data)
+                    try:
+                        while view:
+                            n = os.pwrite(self.fd, view, seg.pos)
+                            seg.pos += n
+                            view = view[n:]
+                    except OSError as e:
+                        f = Fatal("The disk is full." if e.errno == errno.ENOSPC
+                                  else "Couldn't save the file: %s" % e.strerror)
+                        f.whole = f.disk = True
+                        raise f
+                    self.last_progress = time.monotonic()
+                    self.reason = ""
+                    finished = seg.end is not None and seg.pos >= seg.end
+                if finished:
+                    return
+                self.engine.limiter.wait(len(data), self.stop)
+
+
+def move_to_bin(path):
+    if sys.platform != "darwin":
+        raise Fatal("Moving files to the Bin only works on a Mac.")
+    try:
+        from Foundation import NSURL, NSFileManager
+        ok = NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(
+            NSURL.fileURLWithPath_(path), None, None)[0]
+    except ImportError:
+        script = ('on run argv\ntell application "Finder" to delete '
+                  '(POSIX file (item 1 of argv) as alias)\nend run')
+        ok = subprocess.run(["/usr/bin/osascript", "-e", script, path],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    if not ok:
+        raise Fatal("macOS wouldn't move that file to the Bin.")
+
+
+# ---------------------------------------------------------------- the engine
+
+class Engine:
+    def __init__(self, data_dir, on_complete=None, start=True):
+        os.makedirs(data_dir, mode=0o700, exist_ok=True)
+        self.lock = threading.RLock()
+        self.wake = threading.Event()
+        self.closed = False
+        self.on_complete = on_complete
+        self.give_up_after = GIVE_UP_AFTER
+        self.limiter = Limiter()
+        self.runners = {}
+        self.items = {}
+        self.awake = None
+        path = os.path.join(data_dir, "haul.db")
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("CREATE TABLE IF NOT EXISTS items"
+                        "(id TEXT PRIMARY KEY, status TEXT, finished_at REAL, data TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
+        self.settings = dict(DEFAULTS)
+        for k, v in self.db.execute("SELECT key, value FROM settings"):
+            if k in DEFAULTS:
+                self.settings[k] = json.loads(v)
+        self.limiter.rate = self.settings["speed_limit_kb"] * 1024
+        for (data,) in self.db.execute("SELECT data FROM items"):
+            it = json.loads(data)
+            if it["status"] == "downloading":      # was running when the app closed
+                it["status"] = "queued"
+            self.items[it["id"]] = it
+        if start:
+            self.start()
+
+    def start(self):
+        threading.Thread(target=self._schedule, daemon=True).start()
+
+    # -- persistence
+
+    def _save(self, it):
+        if self.closed:
+            return
+        self.db.execute("INSERT OR REPLACE INTO items VALUES(?,?,?,?)",
+                        (it["id"], it["status"], it.get("finished_at"),
+                         json.dumps({k: v for k, v in it.items() if k != "probed"})))
+
+    def _checkpoint(self, r):
+        segs = r.snapshot()
+        with self.lock:
+            if self.runners.get(r.item["id"]) is r:
+                self._tick(r)
+                r.item["segments"] = segs
+                self._save(r.item)
+
+    def _tick(self, r):
+        now = time.monotonic()
+        r.item["seconds"] += now - getattr(r, "ticked", now)
+        r.ticked = now
+
+    # -- queue
+
+    def _schedule(self):
+        while not self.closed:
+            try:
+                self._fill_slots()
+            except Exception as e:                 # keep the queue alive
+                print("scheduler:", e, file=sys.stderr)
+            self.wake.wait(0.5)
+            self.wake.clear()
+
+    @staticmethod
+    def _order(it):
+        return (it["priority"], it["added_at"])
+
+    def _fill_slots(self):
+        with self.lock:
+            if self.closed:
+                return
+            limit = self.settings["max_parallel"]
+            running = sorted((r.item for r in self.runners.values()), key=self._order)
+            # If the limit was lowered, put the least urgent back in the queue.
+            # Downloads that can't resume are left alone: they'd lose their progress.
+            for it in reversed(running):
+                if len(self.runners) <= limit:
+                    break
+                if it["resumable"]:
+                    self._stop(it, "queued")
+            now = time.time()
+            ready = sorted((i for i in self.items.values() if i["status"] == "queued"
+                            and max(i.get("start_at") or 0, i.get("retry_at") or 0) <= now),
+                           key=self._order)
+            for it in ready[:max(0, limit - len(self.runners))]:
+                it.update(status="downloading", error=None, retry_at=None, start_at=None)
+                r = Runner(self, it)
+                r.ticked = time.monotonic()
+                self.runners[it["id"]] = r
+                self._save(it)
+                r.start()
+            self._keep_awake(bool(self.runners))
+
+    def _keep_awake(self, on):
+        """Stop the Mac going to sleep while something is downloading."""
+        if sys.platform != "darwin":
+            return
+        if on and self.awake is None:
+            self.awake = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
+        elif not on and self.awake is not None:
+            self.awake.terminate()
+            self.awake.wait()
+            self.awake = None
+
+    def _stop(self, it, status):
+        r = self.runners.pop(it["id"], None)
+        if r:
+            r.halt()
+            self._tick(r)
+            it["segments"] = r.snapshot()
+        it["status"] = status
+        self._save(it)
+
+    # -- called from runner threads
+
+    def _apply_probe(self, r, info):
+        with self.lock:
+            it = r.item
+            if self.runners.get(it["id"]) is not r:
+                return
+            if not it.get("named"):
+                it["name"] = info["name"]
+            it.update(size=info["size"], resumable=info["resumable"],
+                      validator=info["validator"])
+            try:
+                os.makedirs(it["folder"], exist_ok=True)
+            except OSError as e:
+                raise Fatal("Can't use the save folder: %s" % e.strerror)
+            it["name"] = self._free_name(it)
+            it["part"] = os.path.join(it["folder"], it["name"] + PART_SUFFIX)
+            self._save(it)
+
+    def _free_name(self, it):
+        taken = {i["name"].lower() for i in self.items.values()
+                 if i is not it and i["status"] in UNFINISHED and i["folder"] == it["folder"]}
+        stem, ext = os.path.splitext(it["name"])
+        if stem.endswith(".tar"):
+            stem, ext = stem[:-4], ".tar" + ext
+        name, n = it["name"], 1
+        while name.lower() in taken or os.path.exists(os.path.join(it["folder"], name)):
+            n += 1
+            name = "%s (%d)%s" % (stem, n, ext)
+        return name
+
+    def _runner_done(self, r):
+        done = None
+        with self.lock:
+            it = r.item
+            if self.closed or self.runners.get(it["id"]) is not r:
+                return
+            r.halt()
+            del self.runners[it["id"]]
+            self._tick(r)
+            it["segments"] = r.snapshot()
+            err = r.error
+            if err is None:
+                try:
+                    it["name"] = self._free_name(it)
+                    final = os.path.join(it["folder"], it["name"])
+                    os.rename(it["part"], final)
+                    self._finish(it, final)
+                    done = it
+                except OSError as e:
+                    it.update(status="error", error="Couldn't save the file: %s" % e.strerror)
+            elif isinstance(err, Fatal) or it["retries"] >= MAX_AUTO_RETRIES:
+                it.update(status="error", error=str(err) or "The download failed.")
+            else:
+                moved = sum(s[1] - s[0] for s in it["segments"])
+                if moved > it.get("retry_mark", 0):
+                    it["retries"] = 0
+                it["retry_mark"] = moved
+                it["retries"] += 1
+                it.update(status="queued", error="The connection was lost.",
+                          retry_at=time.time() + min(900, 10 * 2 ** it["retries"]))
+            self._save(it)
+        if done:
+            self._mark_downloaded(done)
+            if self.on_complete:
+                self.on_complete(done)
+        self.wake.set()
+
+    @staticmethod
+    def _finish(it, path):
+        it.update(status="completed", path=path, finished_at=time.time(),
+                  headers={}, segments=[], part=None, error=None, retry_at=None, start_at=None)
+
+    @staticmethod
+    def _mark_downloaded(it):
+        """Tag the file as web content so macOS checks apps before opening them."""
+        if sys.platform == "darwin":
+            tag = "0081;%x;Haul;" % int(time.time())
+            subprocess.run(["/usr/bin/xattr", "-w", "com.apple.quarantine", tag, it["path"]],
+                           stderr=subprocess.DEVNULL)
+
+    # -- actions
+
+    def add(self, url, folder=None, name=None, priority=1, start_at=None,
+            connections=None, headers=None, probed=None):
+        url = clean_url(url)
+        folder = os.path.abspath(os.path.expanduser(folder or self.settings["folder"]))
+        lo, hi = LIMITS["connections"]
+        with self.lock:
+            it = {
+                "id": uuid.uuid4().hex[:12], "url": url, "folder": folder,
+                "name": safe_name(name) if name else filename_from({}, url),
+                "named": bool(name), "size": None, "resumable": False, "validator": None,
+                "status": "queued", "priority": min(2, max(0, int(priority))),
+                "start_at": float(start_at) if start_at else None, "retry_at": None,
+                "retries": 0, "added_at": time.time(), "finished_at": None,
+                "connections": min(hi, max(lo, int(connections or self.settings["connections"]))),
+                "segments": [], "part": None, "path": None, "error": None, "seconds": 0,
+                "headers": headers or {},
+            }
+            if probed:
+                it.update(probed=probed, size=probed["size"], resumable=probed["resumable"])
+                if not name:
+                    it["name"] = probed["name"]
+            self.items[it["id"]] = it
+            self._save(it)
+        self.wake.set()
+        return it["id"]
+
+    def get(self, item_id):
+        it = self.items.get(item_id)
+        if not it:
+            raise Fatal("That download is no longer in the list.")
+        return it
+
+    def pause(self, item_id, status="paused"):
+        with self.lock:
+            it = self.get(item_id)
+            if it["status"] in UNFINISHED:
+                it["retry_at"] = None
+                it["error"] = None
+                self._stop(it, status)
+        self.wake.set()
+
+    def stop(self, item_id):
+        """Like pause, but 'Resume all' leaves it alone. Progress is kept."""
+        self.pause(item_id, "stopped")
+
+    def resume(self, item_id):
+        """Also 'start now' for scheduled or waiting downloads."""
+        with self.lock:
+            it = self.get(item_id)
+            if it["status"] in ("paused", "stopped", "error", "queued"):
+                it.update(status="queued", error=None, retry_at=None, start_at=None, retries=0)
+                self._save(it)
+        self.wake.set()
+
+    def restart(self, item_id):
+        with self.lock:
+            it = self.get(item_id)
+            if it["status"] in UNFINISHED:
+                self._stop(it, "queued")
+                self._drop_part(it)
+                it.update(segments=[], size=None, error=None, retry_at=None,
+                          start_at=None, retries=0, retry_mark=0, seconds=0)
+                self._save(it)
+        self.wake.set()
+
+    def delete(self, item_id, bin_file=False):
+        """Take a download off the list. A finished file stays unless bin_file is set."""
+        with self.lock:
+            it = self.get(item_id)
+            if it["status"] in UNFINISHED:
+                self._stop(it, "stopped")
+                self._drop_part(it)
+            elif bin_file and it["path"] and os.path.exists(it["path"]):
+                move_to_bin(it["path"])
+            del self.items[item_id]
+            self.db.execute("DELETE FROM items WHERE id=?", (item_id,))
+        self.wake.set()
+
+    @staticmethod
+    def _drop_part(it):
+        if it.get("part"):
+            try:
+                os.unlink(it["part"])
+            except FileNotFoundError:
+                pass
+            it["part"] = None
+
+    def set_priority(self, item_id, value):
+        with self.lock:
+            it = self.get(item_id)
+            it["priority"] = min(2, max(0, int(value)))
+            self._save(it)
+        self.wake.set()
+
+    def pause_all(self):
+        for i in [i["id"] for i in list(self.items.values())
+                  if i["status"] in ("queued", "downloading") and not i.get("start_at")]:
+            self.pause(i)
+
+    def resume_all(self):
+        for i in [i["id"] for i in list(self.items.values()) if i["status"] == "paused"]:
+            self.resume(i)
+
+    def again(self, item_id):
+        it = self.get(item_id)
+        return self.add(it["url"], folder=it["folder"], connections=it["connections"])
+
+    def clear_history(self):
+        """Forget finished downloads. The files are not touched."""
+        with self.lock:
+            for i in [i["id"] for i in self.items.values() if i["status"] == "completed"]:
+                self.delete(i)
+
+    def update_settings(self, changes):
+        with self.lock:
+            new = {}
+            for k, v in changes.items():
+                if k in LIMITS:
+                    lo, hi = LIMITS[k]
+                    new[k] = min(hi, max(lo, int(v)))
+                elif k == "folder":
+                    path = os.path.abspath(os.path.expanduser(str(v)))
+                    if not os.path.isdir(path):
+                        raise Fatal("That folder doesn't exist: %s" % path)
+                    new[k] = path
+            for k, v in new.items():
+                self.settings[k] = v
+                self.db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, json.dumps(v)))
+            self.limiter.rate = self.settings["speed_limit_kb"] * 1024
+        self.wake.set()
+
+    # -- views
+
+    def state(self):
+        now = time.time()
+        with self.lock:
+            out, total = [], 0
+            for it in sorted((i for i in self.items.values() if i["status"] in UNFINISHED),
+                             key=lambda i: i["added_at"]):
+                r = self.runners.get(it["id"])
+                segs = r.snapshot() if r and r.segments else it.get("segments") or []
+                speed = r.speed() if r else 0
+                total += speed
+                done = sum(s[1] - s[0] for s in segs)
+                status = it["status"]
+                if status == "queued" and (it.get("start_at") or 0) > now:
+                    status = "scheduled"
+                elif status == "queued" and (it.get("retry_at") or 0) > now:
+                    status = "retrying"
+                out.append({
+                    "id": it["id"], "name": it["name"], "url": it["url"], "status": status,
+                    "size": it["size"], "done": done, "resumable": it["resumable"],
+                    "segments": segs, "speed": speed, "connections": r.live() if r else 0,
+                    "error": it["error"] or (r.reason if r else None), "priority": it["priority"],
+                    "start_at": it["start_at"], "retry_at": it["retry_at"],
+                    "folder": it["folder"], "known": it["part"] is not None,
+                })
+            hist = [i for i in self.items.values() if i["status"] == "completed"]
+            last = max((i["finished_at"] for i in hist), default=0)
+            return {"items": out, "speed": total, "running": len(self.runners),
+                    "settings": self.settings, "history_count": len(hist), "last_finished": last}
+
+    def history(self, query=""):
+        q = query.lower().strip()
+        with self.lock:
+            rows = sorted((i for i in self.items.values() if i["status"] == "completed"
+                           and (q in i["name"].lower() or q in i["url"].lower())),
+                          key=lambda i: -i["finished_at"])
+            return [{"id": i["id"], "name": i["name"], "url": i["url"],
+                     "size": i["size"], "finished_at": i["finished_at"],
+                     "seconds": i["seconds"], "folder": i["folder"],
+                     "exists": bool(i["path"] and os.path.exists(i["path"]))} for i in rows]
+
+    def close(self):
+        with self.lock:
+            if self.closed:
+                return
+            for r in list(self.runners.values()):
+                r.halt()
+                self._tick(r)
+                r.item["segments"] = r.snapshot()
+                self._save(r.item)
+            self.runners.clear()
+            self._keep_awake(False)
+            self.closed = True
+            self.db.close()
+        self.wake.set()

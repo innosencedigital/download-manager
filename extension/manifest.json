@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Haul",
+  "version": "1.0",
+  "description": "Send downloads to the Haul app on this Mac.",
+  "minimum_chrome_version": "116",
+  "permissions": ["downloads", "contextMenus", "cookies", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "incognito": "not_allowed",
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_icon": "icon.png" },
+  "icons": { "128": "icon.png" }
+}

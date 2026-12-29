@@ -1,0 +1,136 @@
+"""Start Haul: python3 -m haul [--browser] [--no-open]"""
+import json
+import os
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import urllib.request
+import webbrowser
+
+from .engine import Engine
+from .server import WEB, make_server
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.environ.get("HAUL_DATA") or os.path.expanduser(
+    "~/Library/Application Support/Haul" if sys.platform == "darwin" else "~/.haul")
+PORT = int(os.environ.get("HAUL_PORT", "47615"))
+
+
+def load_token():
+    path = os.path.join(DATA, "token")
+    os.makedirs(DATA, mode=0o700, exist_ok=True)
+    try:
+        with open(path) as f:
+            token = f.read().strip()
+        if len(token) >= 32:
+            return token
+    except FileNotFoundError:
+        pass
+    token = secrets.token_urlsafe(32)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(token)
+    return token
+
+
+def write_extension(token):
+    """Copy the browser extension out with the address and token filled in."""
+    out = os.path.join(DATA, "extension")
+    shutil.copytree(os.path.join(ROOT, "extension"), out, dirs_exist_ok=True)
+    with open(os.path.join(out, "config.js"), "w") as f:
+        f.write("const HAUL = %s;\n" % json.dumps(
+            {"base": "http://127.0.0.1:%d" % PORT, "token": token}))
+
+
+def fail(message):
+    """Packaged apps have no terminal, so show start-up errors in a dialog."""
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
+                        'display alert "Haul could not start" message (item 1 of argv)',
+                        "-e", "end run", message])
+    sys.exit(message)
+
+
+def notify(item):
+    if sys.platform == "darwin":
+        subprocess.Popen(["/usr/bin/osascript", "-e", "on run argv", "-e",
+                          'display notification (item 1 of argv) with title "Download finished"',
+                          "-e", "end run", item["name"]], stderr=subprocess.DEVNULL)
+
+
+def already_running(token):
+    req = urllib.request.Request("http://127.0.0.1:%d/api/show" % PORT, data=b"{}",
+                                 headers={"X-Haul-Token": token})
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def brand_mac_app():
+    """Show Haul's name and icon in the Dock instead of Python's."""
+    try:
+        from AppKit import NSApplication, NSImage
+        from Foundation import NSBundle
+        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = "Haul"
+        icon = NSImage.alloc().initWithContentsOfFile_(os.path.join(WEB, "icon.png"))
+        NSApplication.sharedApplication().setApplicationIconImage_(icon)
+    except Exception as e:                       # cosmetic only
+        print("icon:", e, file=sys.stderr)
+
+
+def main():
+    token = load_token()
+    url = "http://127.0.0.1:%d/#%s" % (PORT, token)
+    if already_running(token):
+        if "--browser" in sys.argv:
+            webbrowser.open(url)
+        return
+    window = []
+
+    def show():
+        if window:
+            window[0].restore()
+            window[0].show()
+
+    engine = Engine(DATA, on_complete=notify, start=False)
+    try:
+        server = make_server(engine, token, PORT, os.path.join(DATA, "extension"), show)
+    except OSError:
+        fail("Another program is using port %d, which Haul needs. Quit that program, "
+             "then open Haul again." % PORT)
+    write_extension(token)
+    engine.start()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+    try:
+        webview = None
+        if "--browser" not in sys.argv:
+            try:
+                import webview
+            except ImportError:
+                print("pywebview isn't installed, so Haul is opening in your browser.")
+        if webview:
+            if sys.platform == "darwin":
+                brand_mac_app()
+            window.append(webview.create_window("Haul", url, width=960, height=680,
+                                                min_size=(560, 420)))
+            webview.start()
+        else:
+            print("Haul is running. Press Ctrl+C to quit.")
+            if "--no-open" not in sys.argv:
+                webbrowser.open(url)
+            threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        engine.close()
+        server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

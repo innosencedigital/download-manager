@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Haul</title>
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <form id="add">
+    <textarea id="urls" rows="1" aria-label="Links to download" placeholder="Paste a link, or several on separate lines" autofocus spellcheck="false"></textarea>
+    <button type="button" id="more" class="quiet" aria-expanded="false" aria-controls="options">Options</button>
+    <button class="main">Download</button>
+    <div id="options" hidden>
+      <label>Start <input type="datetime-local" id="start"></label>
+      <label>Priority
+        <select id="priority"><option value="0">High</option><option value="1" selected>Normal</option><option value="2">Low</option></select>
+      </label>
+      <label>Connections <input type="number" id="conns" min="1" max="16"></label>
+      <label class="wide">Save in <input type="text" id="folder" spellcheck="false"></label>
+      <p class="hint">Leave the start time empty to begin as soon as there's a free slot.</p>
+    </div>
+  </form>
+  <nav role="tablist" aria-label="Views">
+    <button role="tab" id="tab-all" aria-controls="downloads" aria-selected="true">All downloads <b id="n-all"></b></button>
+    <button role="tab" id="tab-active" aria-controls="downloads" aria-selected="false">In progress <b id="n-active"></b></button>
+    <button role="tab" id="tab-history" aria-controls="downloads" aria-selected="false">History <b id="n-history"></b></button>
+    <button role="tab" id="tab-settings" aria-controls="settings" aria-selected="false">Settings</button>
+    <div class="parallel" role="group" aria-label="Parallel downloads">
+      <span>Parallel downloads</span>
+      <button type="button" id="less" aria-label="Fewer">&minus;</button>
+      <output id="parallel">3</output>
+      <button type="button" id="plus" aria-label="More">+</button>
+    </div>
+  </nav>
+</header>
+
+<main>
+  <section id="downloads" role="tabpanel" aria-label="Downloads">
+    <div class="bar">
+      <input type="search" id="search" placeholder="Search by name or link" aria-label="Search downloads">
+      <button type="button" class="quiet" id="clear">Clear history</button>
+    </div>
+    <ul id="list"></ul>
+    <ul id="hist"></ul>
+    <div class="empty" id="empty" hidden><h2></h2><p></p></div>
+  </section>
+
+  <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <div class="field">
+      <label for="s-folder">Save downloads in</label>
+      <div class="inline"><input type="text" id="s-folder" spellcheck="false"><button type="button" class="quiet" id="choose">Choose folder</button></div>
+    </div>
+    <div class="field">
+      <label for="s-parallel">Parallel downloads</label>
+      <input type="number" id="s-parallel" min="1" max="10">
+      <p class="hint">How many files download at once, from 1 to 10. The rest wait in the queue.</p>
+    </div>
+    <div class="field">
+      <label for="s-conns">Connections per download</label>
+      <input type="number" id="s-conns" min="1" max="16">
+      <p class="hint">How many parts each new file is split into, from 1 to 16. Some servers refuse high numbers.</p>
+    </div>
+    <div class="field">
+      <label for="s-limit">Speed limit</label>
+      <div class="inline"><input type="number" id="s-limit" min="0" step="0.1"><span>MB per second, for all downloads together. 0 means no limit.</span></div>
+    </div>
+    <div class="field">
+      <h2>Browser extension</h2>
+      <p>Works in Chrome, Edge, Brave and Arc. Set it up once:</p>
+      <ol>
+        <li>Open <code>chrome://extensions</code> and turn on Developer mode.</li>
+        <li>Show the extension folder with the button below.</li>
+        <li>Drag the <code>extension</code> folder onto the Extensions page.</li>
+      </ol>
+      <button type="button" class="quiet" id="ext">Show extension folder</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span id="total" role="status"></span>
+  <span>
+    <button type="button" class="quiet" id="pause-all">Pause all</button>
+    <button type="button" class="quiet" id="resume-all">Resume all</button>
+  </span>
+</footer>
+<div id="toast" role="alert" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

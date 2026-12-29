@@ -1,0 +1,178 @@
+"""Local web server behind the app window and the browser extension.
+
+It listens on 127.0.0.1 only. Every /api call needs the secret token, and the
+Host header is checked, so web pages you visit can't control the app.
+"""
+import hmac
+import json
+import os
+import subprocess
+import sys
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from .engine import Busy, Fatal, clean_url, probe
+
+WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/style.css": ("style.css", "text/css"), "/icon.png": ("icon.png", "image/png")}
+MAX_BODY = 1024 * 1024
+HANDOFF_HEADERS = ("Cookie", "Referer", "User-Agent")
+
+
+def reveal(path):
+    if sys.platform == "darwin":
+        subprocess.Popen(["/usr/bin/open", "-R", path])
+
+
+def open_file(path):
+    if sys.platform == "darwin":
+        subprocess.Popen(["/usr/bin/open", path])
+
+
+def choose_folder(start):
+    if sys.platform != "darwin":
+        return None
+    script = ('on run argv\nactivate\nreturn POSIX path of (choose folder with prompt '
+              '"Save downloads in" default location (POSIX file (item 1 of argv)))\nend run')
+    out = subprocess.run(["/usr/bin/osascript", "-e", script, start],
+                         capture_output=True, text=True)
+    return out.stdout.strip().rstrip("/") or None
+
+
+def handoff(engine, body):
+    """Take over a download from the browser, but only if we get the same file.
+
+    The browser keeps its own copy paused until this returns, so on any doubt we
+    refuse and the browser simply carries on.
+    """
+    headers = {k: str(v) for k, v in (body.get("headers") or {}).items()
+               if k in HANDOFF_HEADERS and v}
+    url = clean_url(body.get("url"))
+    info = probe(url, headers, timeout=10)
+    want, mime = body.get("size") or 0, (body.get("mime") or "").lower()
+    if want > 0 and info["size"] is not None and info["size"] != want:
+        raise Fatal("The server sent a different file.")
+    if info["mime"] == "text/html" and mime != "text/html":
+        raise Fatal("The server sent a web page instead of the file.")
+    return engine.add(url, name=body.get("name"), headers=headers, probed=info)
+
+
+def make_server(engine, token, port, extension_dir, show_window=lambda: None):
+    hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def reply(self, code, body, ctype="application/json"):
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                             "frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def allowed(self):
+            if self.headers.get("Host") not in hosts:
+                self.reply(403, {"error": "Forbidden"})
+                return False
+            sent = self.headers.get("X-Haul-Token") or ""
+            if self.path.startswith("/api/") and not hmac.compare_digest(
+                    sent.encode("utf-8", "replace"), token.encode()):
+                self.reply(401, {"error": "Not authorised"})
+                return False
+            return True
+
+        def do_GET(self):
+            if not self.allowed():
+                return
+            parts = urllib.parse.urlsplit(self.path)
+            if parts.path in STATIC:
+                name, ctype = STATIC[parts.path]
+                with open(os.path.join(WEB, name), "rb") as f:
+                    return self.reply(200, f.read(), ctype)
+            if parts.path == "/api/state":
+                return self.reply(200, engine.state())
+            if parts.path == "/api/history":
+                q = urllib.parse.parse_qs(parts.query).get("q", [""])[0]
+                return self.reply(200, engine.history(q))
+            if parts.path == "/api/ping":
+                return self.reply(200, {"app": "haul"})
+            self.reply(404, {"error": "Not found"})
+
+        def do_POST(self):
+            if not self.allowed():
+                return
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 <= n <= MAX_BODY:
+                    return self.reply(413, {"error": "Too much data"})
+                body = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("Expected an object")
+                self.reply(200, self.act(self.path, body) or {"ok": True})
+            except (Fatal, Busy) as e:
+                self.reply(400, {"error": str(e)})
+            except (ValueError, TypeError, OSError) as e:
+                self.reply(400, {"error": str(e) or "Something went wrong."})
+
+        def act(self, path, body):
+            if path == "/api/add":
+                urls = [u for u in (str(u).strip() for u in body.get("urls") or []) if u]
+                if not urls:
+                    raise Fatal("Paste a link first.")
+                urls = [clean_url(u) for u in urls]          # all valid, or none added
+                folder = body.get("folder") or None
+                if folder and not os.path.isdir(os.path.expanduser(folder)):
+                    raise Fatal("That folder doesn't exist: %s" % folder)
+                return {"ids": [engine.add(
+                    u, folder=folder, priority=body.get("priority", 1),
+                    start_at=body.get("start_at"), connections=body.get("connections"))
+                    for u in urls]}
+            if path == "/api/handoff":
+                return {"id": handoff(engine, body)}
+            if path == "/api/settings":
+                return engine.update_settings(body)
+            if path == "/api/pause_all":
+                return engine.pause_all()
+            if path == "/api/resume_all":
+                return engine.resume_all()
+            if path == "/api/history/clear":
+                return engine.clear_history()
+            if path == "/api/show":
+                return show_window()
+            if path == "/api/choose_folder":
+                return {"folder": choose_folder(engine.settings["folder"])}
+            if path == "/api/reveal_extension":
+                return reveal(os.path.join(extension_dir, "manifest.json"))
+            bits = path.split("/")
+            if len(bits) == 5 and bits[2] == "item":
+                item_id, verb = bits[3], bits[4]
+                simple = {"pause": engine.pause, "resume": engine.resume,
+                          "restart": engine.restart, "stop": engine.stop,
+                          "again": engine.again}
+                if verb in simple:
+                    simple[verb](item_id)
+                    return None
+                if verb == "delete":
+                    return engine.delete(item_id, bin_file=bool(body.get("bin_file")))
+                if verb == "priority":
+                    return engine.set_priority(item_id, body.get("value", 1))
+                if verb in ("reveal", "open"):
+                    p = engine.get(item_id).get("path")
+                    if not p or not os.path.exists(p):
+                        raise Fatal("The file has been moved or deleted.")
+                    return (reveal if verb == "reveal" else open_file)(p)
+            raise Fatal("Unknown action.")
+
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+
+    return Server(("127.0.0.1", port), Handler)

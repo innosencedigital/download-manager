@@ -1,0 +1,66 @@
+# Haul
+
+A download manager for macOS. It splits files into parts to download faster, keeps your place when you pause, quit or lose your connection, and can take over downloads from Chrome.
+
+![Haul's list of downloads](docs/screenshot.png)
+
+## Try it first
+
+```bash
+./dev.sh          # open Haul from the source code
+./dev.sh test     # run the automated tests
+```
+
+The first run creates a Python environment in `.venv`. This copy keeps its own settings and history in `.dev-data`, so it doesn't affect an installed Haul. If you want to test the browser extension with it, load the one from this copy's Settings.
+
+## Install it for yourself
+
+You need Python 3.9 or later to build it. The one from [python.org](https://www.python.org/downloads/macos/) works best.
+
+```bash
+./install.sh
+```
+
+This builds `Haul.app`, puts it in the Applications folder inside your home folder and opens it. macOS will ask to let it use your Downloads folder. To update after changing the code, quit Haul and run the script again.
+
+## Share it
+
+```bash
+./build.sh
+```
+
+This makes `dist/Haul-1.0-arm64.dmg` (or `x86_64` on an Intel Mac). The app inside is complete, so the other person doesn't need Python. They open the DMG and drag Haul to Applications.
+
+- **Which Macs:** a DMG works on the type of Mac that built it, Apple silicon or Intel. The script prints the oldest macOS version it supports.
+- **The security warning:** unless the app is notarised by Apple, macOS blocks it the first time. The other person tries to open it once, then goes to System Settings, Privacy & Security, and clicks Open Anyway.
+- **Removing the warning:** join the Apple Developer Program (99 USD a year), then set the two values described at the top of `build.sh`. The script signs and notarises the DMG for you.
+
+Nothing of yours goes into the DMG. Each person gets their own settings, history and private token when they first open Haul.
+
+## Buttons
+
+| Button | What it does |
+| --- | --- |
+| Pause | Keeps your progress. **Resume all** starts it again. |
+| Stop | Keeps your progress, but **Resume all** leaves it alone. |
+| Resume | Carries on from where it left off. |
+| Delete | Unfinished: removes it and its partial file. Finished: removes the entry, and moves the file to the Bin only if you choose that. |
+| Open | Opens the finished file. |
+
+**Parallel downloads** in the top right sets how many files download at once (1 to 10). **Options** sets a start time, priority, folder and number of connections for new downloads.
+
+## Browser extension
+
+Works in Chrome, Edge, Brave and Arc. Open Haul once, then follow the steps in **Settings**. Load the extension from the folder Haul shows you, not from this repository: Haul's copy has the private token it needs to connect.
+
+If Haul is closed, or can't fetch the same file, the browser carries on with the download itself. The extension sends Haul the site's cookies so that downloads behind a sign-in work. They go only to the app on your Mac, and are erased from its database when the download finishes or is deleted.
+
+## Limits
+
+- Haul has to be open for downloads and scheduled starts to run. Closing the window quits it, and it carries on when you open it again.
+- Some servers can't resume. Haul says so on the download, and pausing one of those starts it again from zero.
+- It downloads ordinary web files. It doesn't do torrents or save streaming video.
+
+## Your data
+
+Settings and history are in `~/Library/Application Support/Haul`. To uninstall, delete that folder and `~/Applications/Haul.app`.

@@ -1,0 +1,41 @@
+# Plan
+
+## Goal
+
+A download manager for personal use on macOS: many downloads at once, reliable pause and resume, one list of everything, and hand-off from the browser.
+
+## Version 1
+
+- [x] Multi-part downloads, 1 to 16 connections each
+- [x] Several downloads at once, with a limit of 1 to 10
+- [x] Pause, stop, resume, restart
+- [x] Resume after quitting, a crash or a lost connection
+- [x] Queue with priorities, scheduled start and a shared speed limit
+- [x] List of all downloads, with search, open and delete
+- [x] History that survives restarts
+- [x] Browser extension that falls back to the browser
+- [x] Automated tests
+- [x] Self-contained app and DMG build script
+- [ ] First run of `install.sh`, `build.sh` and the app window on a real Mac
+- [ ] Extension checked in everyday Chrome on the Mac
+
+## Decisions
+
+| Decision | Reason |
+| --- | --- |
+| Python with a web UI, not Swift | Easy to change, needs no Xcode, and the engine can be tested on any system |
+| Threads, not asyncio | At most 160 connections, and the standard library is enough |
+| Split the largest remaining part when a connection is free | One slow connection doesn't hold up the end of a file |
+| PyInstaller for the app and DMG | People you share it with don't need Python |
+| SQLite, saved once a second | A crash costs about a second of progress |
+| Extension pauses the browser's copy until Haul accepts | A failed hand-off never loses a download |
+| Stop keeps progress, Delete discards it | Only the button named Delete can lose anything |
+
+## Ideas for later
+
+- Build Apple silicon and Intel DMGs automatically on GitHub
+- Keep running in the menu bar when the window is closed
+- Change the start time of a download already in the list
+- Replace an expired link without losing progress
+- Check a file against a published checksum
+- Safari extension (needs Xcode)

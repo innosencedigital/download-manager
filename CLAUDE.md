@@ -1,0 +1,43 @@
+# Haul
+
+macOS download manager. Python standard library engine, local web UI in a pywebview window, Chrome extension. See `docs/PLAN.md` for status and decisions.
+
+## Commands
+
+- Set up `.venv` and run from source: `./dev.sh` (data in `.dev-data`, port 47616)
+- Test: `./dev.sh test` (about 35 seconds, no network needed)
+- Install it on this Mac: `./install.sh`
+- Build a DMG to share: `./build.sh` (output in `dist/`, Mac only)
+
+## Layout
+
+- `haul/engine.py`: queue, transfers, SQLite storage. No UI code here.
+- `haul/server.py`: API on 127.0.0.1, plus the macOS open and reveal calls.
+- `haul/__main__.py`: start-up, window, token, writes the extension's `config.js`.
+- `haul/web/`: the interface. Plain HTML, CSS and JS with no build step.
+- `extension/`: Manifest V3 extension.
+- `.claude/skills/`: how to test Haul and how to change its interface.
+- `packaging/`: PyInstaller recipe, entry point and entitlements. New files the app needs at run time must be added to `datas` in `Haul.spec`.
+- `tests/test_haul.py`: includes a test server that drops, limits and changes files.
+
+## Rules that protect people's files
+
+- After `Runner.halt()` returns, nothing may write to the file. Writes happen under `Runner.lock`, after checking `stop`.
+- Lock order is `Engine.lock`, then `Runner.lock`. Never take them the other way round.
+- A runner may change its item only while `engine.runners[id] is self`. Otherwise it has been paused or replaced.
+- Resumed requests send `If-Range`, and the reply's offset and size are checked. Never join parts from two versions of a file.
+- Never overwrite an existing file. Use `_free_name`.
+- Deleting a finished download keeps its file unless the person chose the Bin.
+
+## Rules that protect the Mac
+
+- Listen on 127.0.0.1 only. Keep the token check and the Host check on every API call.
+- Cookies must not follow a redirect to another site.
+- Put file names on the page with `textContent`, never `innerHTML`. Pass paths to macOS tools as arguments, never inside a script string.
+- Never commit a filled-in `extension/config.js`. It would contain the token.
+
+## Style
+
+- Support Python 3.9: no `match`, no `X | None` annotations.
+- The engine and server use the standard library only (`certifi` is optional).
+- British spelling and sentence case in the interface. Errors say what happened and what to do.

@@ -47,6 +47,15 @@ Nothing of yours goes into the DMG. Each person gets their own settings, history
 | Delete | Unfinished: removes it and its partial file. Finished: removes the entry, and moves the file to the Bin only if you choose that. |
 | Open | Opens the finished file. |
 
+**Show parts** opens a view of each connection: how much of its part has arrived, its speed and any problem. If a part fails, the others carry on and Haul tries it again when a connection is free. **Retry** tries it straight away.
+
+You can also control each part:
+
+- **Pause this part** frees its connection to help the others. The download waits, marked as paused, if only paused parts are left. **Resume** on the download resumes all of them.
+- **Download this part first** sends free connections to that part before any other.
+
+**Time elapsed** counts only the time spent downloading, so pauses and waiting are left out. History shows the total for each finished file.
+
 **Parallel downloads** in the top right sets how many files download at once (1 to 10). **Options** sets a start time, priority, folder and number of connections for new downloads.
 
 ## Browser extension

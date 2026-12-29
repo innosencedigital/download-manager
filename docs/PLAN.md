@@ -11,6 +11,7 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - [x] Pause, stop, resume, restart
 - [x] Resume after quitting, a crash or a lost connection
 - [x] Queue with priorities, scheduled start and a shared speed limit
+- [x] Part-by-part view with speed, retry, pause, resume and "first"
 - [x] List of all downloads, with search, open and delete
 - [x] History that survives restarts
 - [x] Browser extension that falls back to the browser
@@ -27,12 +28,14 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 | Threads, not asyncio | At most 160 connections, and the standard library is enough |
 | Split the largest remaining part when a connection is free | One slow connection doesn't hold up the end of a file |
 | PyInstaller for the app and DMG | People you share it with don't need Python |
+| Plain HTML, not React or shadcn/ui | Four screens don't justify a build step and extra packages to keep updated |
 | SQLite, saved once a second | A crash costs about a second of progress |
 | Extension pauses the browser's copy until Haul accepts | A failed hand-off never loses a download |
 | Stop keeps progress, Delete discards it | Only the button named Delete can lose anything |
 
 ## Ideas for later
 
+- Send files to a PS5 over FTP: see `PS5-UPLOAD-PLAN.md`
 - Build Apple silicon and Intel DMGs automatically on GitHub
 - Keep running in the menu bar when the window is closed
 - Change the start time of a download already in the list

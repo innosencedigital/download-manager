@@ -34,6 +34,7 @@ class Site(ThreadingHTTPServer):
         self.etag, self.down, self.data = '"v1"', False, DATA
         self.live, self.peak = {}, {}   # connections per path, now and at most
         self.ranges, self.cookies = [], []
+        self.broken = True              # whether "badpart" links refuse the last quarter
         self.lock = threading.Lock()
 
     def handle_error(self, *a):
@@ -71,6 +72,8 @@ class SiteHandler(BaseHTTPRequestHandler):
             if lo >= len(data):
                 return self.send_error(416)
         real = hi - lo > 1
+        if "badpart" in path and s.broken and real and lo >= len(data) * 3 // 4:
+            return self.send_error(403)
         with s.lock:
             if "limited" in path and real and live.get(path, 0) >= 2:
                 busy = True
@@ -201,6 +204,20 @@ class Downloads(Base):
         self.e.resume(i)
         self.finish(i)
 
+    def test_elapsed_time_leaves_out_pauses(self):
+        self.e.update_settings({"speed_limit_kb": 1000})
+        i = self.add("/file.bin")
+        time.sleep(2)
+        self.e.pause(i)
+        used = self.e.state()["items"][0]["seconds"]
+        self.assertTrue(1 < used < 2.5, used)
+        time.sleep(1.5)
+        self.assertEqual(self.e.state()["items"][0]["seconds"], used)
+        self.e.update_settings({"speed_limit_kb": 0})
+        self.e.resume(i)
+        self.finish(i)
+        self.assertGreaterEqual(self.e.history()[0]["seconds"], used)
+
     def test_survives_quit(self):
         i = self.add("/slow.bin")
         self.until(lambda: self.done_bytes(i) > 3_000_000)
@@ -244,6 +261,112 @@ class Downloads(Base):
         self.assertIn("changed", self.e.items[i]["error"])
         self.e.restart(i)
         self.finish(i, DATA[::-1])
+
+    def parts(self):
+        return self.e.state()["items"][0]["parts"]
+
+    def test_parts_report_progress_and_speed(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: sum(p["speed"] > 0 for p in self.parts()) >= 4)
+        item = self.e.state()["items"][0]
+        self.assertEqual(sum(p["pos"] - p["start"] for p in item["parts"]), item["done"])
+        spans = sorted((p["start"], p["end"]) for p in item["parts"])
+        self.assertEqual([a for a, _ in spans[1:]] + [len(DATA)], [b for _, b in spans])
+        self.finish(i)
+
+    def start_parts(self, n=4, path="/slow.bin"):
+        i = self.add(path, connections=n)
+        self.until(lambda: sum(p["state"] == "active" and p["pos"] > p["start"]
+                               for p in self.parts()) == n)
+        return i
+
+    def test_pause_one_part_then_resume_it(self):
+        i = self.start_parts()
+        self.e.set_part(i, 0, paused=True)
+        time.sleep(0.2)
+        held = self.parts()[0]
+        self.until(lambda: self.status(i) == "paused")
+        left = [p for p in self.parts() if p["state"] != "done"]
+        self.assertEqual([(p["n"], p["state"], p["pos"]) for p in left], [(0, "paused", held["pos"])])
+        self.assertEqual(self.e.state()["running"], 0, "the slot is free for other downloads")
+        self.e.close()
+        self.e = self.boot()
+        time.sleep(0.7)
+        self.assertEqual((self.status(i), self.parts()[0]["state"]), ("paused", "paused"))
+        self.site.ranges.clear()
+        self.e.set_part(i, 0, paused=False)
+        self.finish(i)
+        self.assertEqual(min(self.site.ranges), held["pos"], "it carried on, not restarted")
+
+    def test_resuming_the_download_resumes_every_part(self):
+        i = self.start_parts()
+        for n in range(4):
+            self.e.set_part(i, n, paused=True)
+        self.until(lambda: self.status(i) == "paused")
+        self.e.resume(i)
+        self.finish(i)
+
+    def test_resumed_part_starts_even_when_connections_are_busy(self):
+        self.site.data = DATA * 3
+        i = self.start_parts()
+        self.e.set_part(i, 1, paused=True)
+        self.until(lambda: len(self.parts()) > 4, 5)      # its connection moved on
+        held = self.parts()[1]
+        self.e.set_part(i, 1, paused=False)
+        self.until(lambda: self.parts()[1]["pos"] > held["pos"], 2)
+        self.assertLessEqual(self.e.state()["items"][0]["connections"], 4)
+        self.finish(i, DATA * 3)
+
+    def test_free_connections_help_the_first_part(self):
+        self.site.data = DATA * 3
+        i = self.start_parts()
+        chosen = self.parts()[3]
+        self.e.set_part(i, 3, first=True)
+        self.e.set_part(i, 0, paused=True)
+        self.until(lambda: len(self.parts()) > 4, 5)
+        new = self.parts()[4]
+        self.assertTrue(chosen["start"] < new["start"] < chosen["end"] and new["first"])
+        self.e.set_part(i, 0, paused=False)
+        self.finish(i, DATA * 3)
+
+    def test_rapid_part_changes(self):
+        self.site.data = DATA * 3
+        i = self.start_parts(8)
+        for k in range(60):
+            try:
+                self.e.set_part(i, k % 8, **[{"paused": True}, {"first": True}, {"paused": False}][k % 3])
+                self.e.set_part(i, (k * 5) % 8, paused=k % 2 == 0)
+            except eng.Fatal:
+                pass
+            time.sleep(0.01)
+        self.e.pause(i)
+        self.e.resume(i)
+        self.finish(i, DATA * 3)
+
+    def test_retry_one_failed_part(self):
+        i = self.add("/badpart-slow.bin")
+        self.until(lambda: any(p["state"] == "failed" for p in self.parts()))
+        bad = next(p for p in self.parts() if p["state"] == "failed")
+        self.assertIn("403", bad["error"])
+        self.assertEqual(self.status(i), "downloading", "the other parts carry on")
+        self.site.broken = False
+        self.e.retry_part(i, bad["n"])
+        self.until(lambda: self.parts()[bad["n"]]["pos"] > bad["pos"], 3)
+        self.finish(i)
+
+    def test_retry_after_everything_else_finished(self):
+        i = self.add("/badpart.bin")
+        self.until(lambda: self.status(i) == "error")
+        bad = [p for p in self.parts() if p["state"] == "failed"]
+        self.assertTrue(bad)
+        self.e.close()
+        self.e = self.boot()
+        self.assertEqual([p for p in self.parts() if p["state"] == "failed"], bad)
+        self.site.broken = False
+        self.site.ranges.clear()
+        self.e.retry_part(i, bad[0]["n"])
+        self.finish(i)
+        self.assertGreaterEqual(min(self.site.ranges), len(DATA) // 2, "finished parts were kept")
 
     def test_missing_file(self):
         i = self.add("/missing.bin")

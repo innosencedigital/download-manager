@@ -23,11 +23,13 @@
       <p class="hint">Leave the start time empty to begin as soon as there's a free slot.</p>
     </div>
   </form>
-  <nav role="tablist" aria-label="Views">
+  <nav>
+    <div class="tabs" role="tablist" aria-label="Views">
     <button role="tab" id="tab-all" aria-controls="downloads" aria-selected="true">All downloads <b id="n-all"></b></button>
     <button role="tab" id="tab-active" aria-controls="downloads" aria-selected="false">In progress <b id="n-active"></b></button>
     <button role="tab" id="tab-history" aria-controls="downloads" aria-selected="false">History <b id="n-history"></b></button>
     <button role="tab" id="tab-settings" aria-controls="settings" aria-selected="false">Settings</button>
+    </div>
     <div class="parallel" role="group" aria-label="Parallel downloads">
       <span>Parallel downloads</span>
       <button type="button" id="less" aria-label="Fewer">&minus;</button>

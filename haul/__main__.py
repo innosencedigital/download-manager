@@ -83,6 +83,34 @@ def brand_mac_app():
         print("icon:", e, file=sys.stderr)
 
 
+def accept_first_click():
+    """Make buttons work on the first click when another app is in front.
+
+    By default macOS uses that click only to bring the window forward, so a press
+    on Resume after switching apps would appear to do nothing.
+    """
+    try:
+        import objc
+        from webview.platforms.cocoa import BrowserView
+
+        def acceptsFirstMouse_(self, event):
+            return True
+
+        objc.classAddMethods(BrowserView.WebKitHost, [acceptsFirstMouse_])
+    except Exception as e:                       # clicks still work, but need two
+        print("first click:", e, file=sys.stderr)
+
+
+def stay_responsive():
+    """Stop macOS slowing Haul down while its window is in the background."""
+    try:
+        from Foundation import NSActivityUserInitiatedAllowingIdleSystemSleep, NSProcessInfo
+        return NSProcessInfo.processInfo().beginActivityWithOptions_reason_(
+            NSActivityUserInitiatedAllowingIdleSystemSleep, "Managing downloads")
+    except Exception as e:
+        print("background activity:", e, file=sys.stderr)
+
+
 def main():
     token = load_token()
     url = "http://127.0.0.1:%d/#%s" % (PORT, token)
@@ -117,6 +145,8 @@ def main():
         if webview:
             if sys.platform == "darwin":
                 brand_mac_app()
+                accept_first_click()
+                activity = stay_responsive()     # noqa: F841 (lasts while referenced)
             window.append(webview.create_window("Haul", url, width=960, height=680,
                                                 min_size=(560, 420)))
             webview.start()

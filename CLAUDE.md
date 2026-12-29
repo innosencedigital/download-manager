@@ -24,10 +24,17 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 
 - After `Runner.halt()` returns, nothing may write to the file. Writes happen under `Runner.lock`, after checking `stop`.
 - Lock order is `Engine.lock`, then `Runner.lock`. Never take them the other way round.
+- Never give a paused part to a worker. A download with only paused parts left becomes paused and gives up its slot.
 - A runner may change its item only while `engine.runners[id] is self`. Otherwise it has been paused or replaced.
 - Resumed requests send `If-Range`, and the reply's offset and size are checked. Never join parts from two versions of a file.
 - Never overwrite an existing file. Use `_free_name`.
 - Deleting a finished download keeps its file unless the person chose the Bin.
+
+## Rules that keep the window reliable
+
+- Change labels with `put()`, never by assigning `textContent` on every refresh. WebKit drops a click if the text under the pointer is replaced while the button is down.
+- Part numbers are positions in `Runner.segments`. Only append to that list; never reorder it.
+- `accept_first_click` and `stay_responsive` in `__main__.py` handle macOS focus and background slowdown. Check both by hand on a Mac after upgrading pywebview.
 
 ## Rules that protect the Mac
 

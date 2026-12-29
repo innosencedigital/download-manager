@@ -205,11 +205,41 @@ class Limiter:
 
 # ---------------------------------------------------------------- one download
 
+def describe_part(n, start, pos, end, speed, error, state, paused=False, first=False):
+    if paused:
+        speed, state = 0, "paused"
+    if end is not None and pos >= end:
+        speed, error, state = 0, None, "done"
+    return {"n": n, "start": start, "pos": pos, "end": end, "speed": speed,
+            "error": error, "state": state, "first": first}
+
+
+def rate(samples):
+    """Bytes per second over a short run of (time, position) samples."""
+    s = list(samples)
+    if len(s) < 2 or s[-1][0] <= s[0][0]:
+        return 0
+    return max(0, (s[-1][1] - s[0][1]) / (s[-1][0] - s[0][0]))
+
+
 class Segment:
-    __slots__ = ("start", "pos", "end", "active")
+    __slots__ = ("start", "pos", "end", "active", "error", "waiting", "samples",
+                 "paused", "first", "handoff")
 
     def __init__(self, start, pos, end):
         self.start, self.pos, self.end, self.active = start, pos, end, False
+        self.error = None                # why the last attempt failed
+        self.waiting = False             # a worker is about to try again
+        self.samples = collections.deque(maxlen=12)
+        self.paused = False              # held back by the person; nobody may take it
+        self.first = False               # free connections go here before other parts
+        self.handoff = None              # a part this one's worker should move to
+
+    def finished(self):
+        return self.end is not None and self.pos >= self.end
+
+    def speed(self):
+        return rate(self.samples) if self.active else 0
 
     def left(self):
         return float("inf") if self.end is None else self.end - self.pos
@@ -222,12 +252,18 @@ class Runner(threading.Thread):
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.segments = [Segment(*s) for s in item.get("segments") or []]
+        for n, s in enumerate(self.segments):
+            s.paused = n in (item.get("paused_parts") or [])
+            s.first = n in (item.get("first_parts") or [])
+        self.limit = 1                   # connections this download may use
         self.fd = None
         self.error = None
         self.reason = ""
         self.last_progress = time.monotonic()
         self.samples = collections.deque(maxlen=12)
         self.workers = []
+        self.kicks = 0                   # goes up when someone presses Retry
+        self.closing = False
 
     # -- state read by the engine
 
@@ -240,10 +276,75 @@ class Runner(threading.Thread):
             return sum(s.active for s in self.segments)
 
     def speed(self):
-        s = list(self.samples)
-        if len(s) < 2 or s[-1][0] <= s[0][0]:
-            return 0
-        return max(0, (s[-1][1] - s[0][1]) / (s[-1][0] - s[0][0]))
+        return rate(self.samples)
+
+    def parts(self):
+        """What each part of the file is doing, for the detailed view."""
+        with self.lock:
+            return [describe_part(n, s.start, s.pos, s.end, s.speed(), s.error,
+                                  "active" if s.active else "retrying" if s.waiting
+                                  else "failed" if s.error else "waiting", s.paused, s.first)
+                    for n, s in enumerate(self.segments)]
+
+    def flags(self):
+        with self.lock:
+            left = [(n, s) for n, s in enumerate(self.segments) if not s.finished()]
+            return {"paused_parts": [n for n, s in left if s.paused],
+                    "first_parts": [n for n, s in left if s.first]}
+
+    def only_paused_left(self):
+        with self.lock:
+            left = [s for s in self.segments if not s.finished()]
+            return bool(left) and all(s.paused for s in left)
+
+    def errors(self):
+        with self.lock:
+            return {str(n): s.error for n, s in enumerate(self.segments)
+                    if s.error and (s.end is None or s.pos < s.end)}
+
+    def retry(self, n):
+        """Try one part again now. False if this run has already ended."""
+        with self.lock:
+            if self.stop.is_set() or self.closing or self.error or not self.workers:
+                return False
+            if not 0 <= n < len(self.segments):
+                raise Fatal("That part has already finished.")
+            seg = self.segments[n]
+            if not seg.active and not seg.finished():
+                seg.error = None
+                self.kicks += 1
+                self._find_worker(seg)
+            return True
+
+    def set_part(self, n, paused=None, first=None):
+        """Pause, resume or prioritise one part."""
+        with self.lock:
+            if not 0 <= n < len(self.segments):
+                raise Fatal("That part has already finished.")
+            seg = self.segments[n]
+            if paused is not None:
+                seg.paused = paused
+            if first is not None:
+                seg.first = first
+            running = self.workers and not (self.closing or self.error or self.stop.is_set())
+            if running and not seg.paused and not seg.finished() and (paused is False or first):
+                self._find_worker(seg)
+
+    def _find_worker(self, seg):
+        """Get a connection onto this part now. Call with the lock held."""
+        if seg.active or seg.waiting:
+            return                       # it already has one
+        busy = [s for s in self.segments if s.active or s.waiting]
+        if len(busy) < self.limit:
+            w = threading.Thread(target=self._work, args=(seg,), daemon=True)
+            self.workers.append(w)
+            w.start()
+            return
+        # All connections are in use, so the part with most left gives its one up.
+        give = [s for s in busy if s.active and not s.paused and s.handoff is None]
+        give = [s for s in give if not s.first] or give
+        if give:
+            max(give, key=Segment.left).handoff = seg
 
     def halt(self):
         """After this returns, nothing more is written to the file."""
@@ -298,12 +399,18 @@ class Runner(threading.Thread):
         n = self.item["connections"] if self.item["resumable"] else 1
         if self.item["size"] and n > 1:
             n = max(1, min(n, self.item["size"] // MIN_SPLIT))
-        self.workers = [threading.Thread(target=self._work, daemon=True) for _ in range(n)]
-        for w in self.workers:
-            w.start()
-        saved = 0
-        while any(w.is_alive() for w in self.workers):
+        with self.lock:
+            self.limit = n
+            self.workers = [threading.Thread(target=self._work, daemon=True) for _ in range(n)]
             for w in self.workers:
+                w.start()
+        saved = 0
+        while True:
+            with self.lock:
+                if not any(w.is_alive() for w in self.workers):
+                    self.closing = True
+                    break
+            for w in list(self.workers):
                 if w.is_alive():
                     w.join(0.25)
                     break
@@ -313,38 +420,50 @@ class Runner(threading.Thread):
             total = sum(s[1] - s[0] for s in self.snapshot())
             if not self.samples or now - self.samples[-1][0] >= 0.25:
                 self.samples.append((now, total))
+                with self.lock:
+                    for s in self.segments:
+                        if s.active:
+                            s.samples.append((now, s.pos))
             if now - saved >= 1:
                 saved = now
                 self.engine._checkpoint(self)
         if self.error is None and not self.stop.is_set():
-            if any(s.end is None or s.pos < s.end for s in self.segments):
+            if self.only_paused_left():
+                return
+            if not all(s.finished() for s in self.segments):
                 raise ConnectionError("The connection was lost.")
             os.fsync(self.fd)
 
     # -- worker threads
 
-    def _take(self):
+    def _take(self, wanted=None):
         with self.lock:
             free = [s for s in self.segments
-                    if not s.active and (s.end is None or s.pos < s.end)]
-            if free:
-                seg = min(free, key=lambda s: s.start)
+                    if not s.active and not s.paused and not s.finished()]
+            if wanted in free:
+                seg = wanted
+            elif free:                   # parts that haven't failed go first
+                seg = min(free, key=lambda s: (not s.first, s.waiting, bool(s.error), s.start))
             else:
-                busy = [s for s in self.segments if s.active and s.end is not None]
-                big = max(busy, key=Segment.left, default=None)
-                if not big or not self.item["resumable"] or big.left() < 2 * MIN_SPLIT:
+                busy = [s for s in self.segments if s.active and not s.paused
+                        and s.end is not None and s.left() >= 2 * MIN_SPLIT]
+                big = max(busy, key=lambda s: (s.first, s.left()), default=None)
+                if not big or not self.item["resumable"]:
                     return None
                 mid = big.pos + big.left() // 2
                 seg = Segment(mid, mid, big.end)
+                seg.first = big.first
                 big.end = mid
                 self.segments.append(seg)
             seg.active = True
+            seg.samples.clear()
             return seg
 
-    def _work(self):
+    def _work(self, wanted=None):
         fails = 0
         while not self.stop.is_set() and self.error is None:
-            seg = self._take()
+            seg = self._take(wanted)
+            wanted = None
             if seg is None:
                 return
             before = seg.pos
@@ -355,11 +474,17 @@ class Runner(threading.Thread):
                 err = e
             with self.lock:
                 seg.active = False
-                others = any(s.active for s in self.segments)
+                wanted, seg.handoff = seg.handoff, None
+                others = any(s.active or s.waiting for s in self.segments if s is not seg)
+                if err is not None and not self.stop.is_set():
+                    seg.error = str(err) or "The connection was lost."
+                    # Set here, with active, so no other worker thinks this part is abandoned.
+                    seg.waiting = isinstance(err, (Busy, OSError, http.client.HTTPException))
             if err is None or self.stop.is_set():
                 fails = 0
                 continue
             if isinstance(err, (Fatal, Busy)) and others and not getattr(err, "whole", 0):
+                seg.waiting = False
                 return                   # carry on with the connections that do work
             network = isinstance(err, (Busy, OSError, http.client.HTTPException))
             if not network or getattr(err, "disk", False):
@@ -370,7 +495,19 @@ class Runner(threading.Thread):
             if time.monotonic() - self.last_progress > self.engine.give_up_after:
                 self.error = err
                 return
-            self.stop.wait(min(10, 0.5 * 2 ** fails))
+            if wanted is not None:
+                seg.waiting = False
+                continue
+            self._back_off(seg, min(10, 0.5 * 2 ** fails))
+            wanted = seg
+
+    def _back_off(self, seg, secs):
+        until, kicks = time.monotonic() + secs, self.kicks
+        while time.monotonic() < until and self.kicks == kicks and self.error is None \
+                and not seg.paused:
+            if self.stop.wait(0.1):
+                break
+        seg.waiting = False
 
     def _fetch(self, seg):
         it = self.item
@@ -392,7 +529,8 @@ class Runner(threading.Thread):
             with self.lock:
                 seg.pos = 0              # this server can only send from the start
         with resp:
-            while not self.stop.is_set() and self.error is None:
+            while not self.stop.is_set() and self.error is None \
+                    and not seg.paused and seg.handoff is None:
                 data = resp.read1(self.engine.limiter.chunk())
                 if not data:
                     with self.lock:
@@ -419,6 +557,7 @@ class Runner(threading.Thread):
                         raise f
                     self.last_progress = time.monotonic()
                     self.reason = ""
+                    seg.error = None
                     finished = seg.end is not None and seg.pos >= seg.end
                 if finished:
                     return
@@ -488,12 +627,16 @@ class Engine:
                          json.dumps({k: v for k, v in it.items() if k != "probed"})))
 
     def _checkpoint(self, r):
-        segs = r.snapshot()
         with self.lock:
             if self.runners.get(r.item["id"]) is r:
-                self._tick(r)
-                r.item["segments"] = segs
+                self._sync(r)
                 self._save(r.item)
+
+    def _sync(self, r):
+        """Copy a runner's progress into its item."""
+        self._tick(r)
+        r.item["segments"] = r.snapshot()
+        r.item.update(r.flags())
 
     def _tick(self, r):
         now = time.monotonic()
@@ -533,7 +676,8 @@ class Engine:
                             and max(i.get("start_at") or 0, i.get("retry_at") or 0) <= now),
                            key=self._order)
             for it in ready[:max(0, limit - len(self.runners))]:
-                it.update(status="downloading", error=None, retry_at=None, start_at=None)
+                it.update(status="downloading", error=None, retry_at=None, start_at=None,
+                          part_errors={})
                 r = Runner(self, it)
                 r.ticked = time.monotonic()
                 self.runners[it["id"]] = r
@@ -556,8 +700,7 @@ class Engine:
         r = self.runners.pop(it["id"], None)
         if r:
             r.halt()
-            self._tick(r)
-            it["segments"] = r.snapshot()
+            self._sync(r)
         it["status"] = status
         self._save(it)
 
@@ -600,10 +743,14 @@ class Engine:
                 return
             r.halt()
             del self.runners[it["id"]]
-            self._tick(r)
-            it["segments"] = r.snapshot()
+            self._sync(r)
+            it["part_errors"] = r.errors()
             err = r.error
-            if err is None:
+            unfinished = any(e is None or p < e for _, p, e in it["segments"])
+            if err is None and unfinished:
+                # Only paused parts were left. If one was resumed just now, go round again.
+                it["status"] = "paused" if r.only_paused_left() else "queued"
+            elif err is None:
                 try:
                     it["name"] = self._free_name(it)
                     final = os.path.join(it["folder"], it["name"])
@@ -690,13 +837,51 @@ class Engine:
         self.pause(item_id, "stopped")
 
     def resume(self, item_id):
-        """Also 'start now' for scheduled or waiting downloads."""
+        """Also 'start now' for scheduled or waiting downloads. Resumes every part."""
         with self.lock:
             it = self.get(item_id)
+            if it["status"] in UNFINISHED and item_id not in self.runners:
+                it["paused_parts"] = []
+            self._requeue(it)
+
+    def _requeue(self, it):
+        with self.lock:
             if it["status"] in ("paused", "stopped", "error", "queued"):
                 it.update(status="queued", error=None, retry_at=None, start_at=None, retries=0)
                 self._save(it)
         self.wake.set()
+
+    def retry_part(self, item_id, n):
+        with self.lock:
+            it = self.get(item_id)
+            r = self.runners.get(item_id)
+            if r:
+                r.retry(int(n))
+            elif it["status"] in ("error", "queued"):
+                self._requeue(it)        # everything has stopped, so start it all again
+
+    def set_part(self, item_id, n, paused=None, first=None):
+        with self.lock:
+            it = self.get(item_id)
+            n = int(n)
+            if it["status"] not in UNFINISHED:
+                return
+            if paused and not it["resumable"]:
+                raise Fatal("This server can't resume, so its parts can't be paused.")
+            r = self.runners.get(item_id)
+            if r and r.segments:
+                r.set_part(n, paused, first)
+                it.update(r.flags())
+            else:
+                if not 0 <= n < len(it.get("segments") or []):
+                    raise Fatal("That part has already finished.")
+                for key, on in (("paused_parts", paused), ("first_parts", first)):
+                    if on is not None:
+                        rest = [x for x in it.get(key) or [] if x != n]
+                        it[key] = rest + [n] if on else rest
+                if paused is False:
+                    self._requeue(it)
+            self._save(it)
 
     def restart(self, item_id):
         with self.lock:
@@ -705,7 +890,8 @@ class Engine:
                 self._stop(it, "queued")
                 self._drop_part(it)
                 it.update(segments=[], size=None, error=None, retry_at=None,
-                          start_at=None, retries=0, retry_mark=0, seconds=0)
+                          start_at=None, retries=0, retry_mark=0, seconds=0, part_errors={},
+                          paused_parts=[], first_parts=[])
                 self._save(it)
         self.wake.set()
 
@@ -784,10 +970,18 @@ class Engine:
             for it in sorted((i for i in self.items.values() if i["status"] in UNFINISHED),
                              key=lambda i: i["added_at"]):
                 r = self.runners.get(it["id"])
-                segs = r.snapshot() if r and r.segments else it.get("segments") or []
+                if r and r.segments:
+                    parts = r.parts()
+                else:
+                    failed = it.get("part_errors") or {}
+                    parts = [describe_part(n, *s, 0, failed.get(str(n)),
+                                           "failed" if str(n) in failed else "waiting",
+                                           n in (it.get("paused_parts") or []),
+                                           n in (it.get("first_parts") or []))
+                             for n, s in enumerate(it.get("segments") or [])]
                 speed = r.speed() if r else 0
                 total += speed
-                done = sum(s[1] - s[0] for s in segs)
+                done = sum(p["pos"] - p["start"] for p in parts)
                 status = it["status"]
                 if status == "queued" and (it.get("start_at") or 0) > now:
                     status = "scheduled"
@@ -796,7 +990,8 @@ class Engine:
                 out.append({
                     "id": it["id"], "name": it["name"], "url": it["url"], "status": status,
                     "size": it["size"], "done": done, "resumable": it["resumable"],
-                    "segments": segs, "speed": speed, "connections": r.live() if r else 0,
+                    "parts": parts, "speed": speed,
+                    "seconds": it["seconds"] + (time.monotonic() - r.ticked if r else 0), "connections": r.live() if r else 0,
                     "error": it["error"] or (r.reason if r else None), "priority": it["priority"],
                     "start_at": it["start_at"], "retry_at": it["retry_at"],
                     "folder": it["folder"], "known": it["part"] is not None,
@@ -823,8 +1018,7 @@ class Engine:
                 return
             for r in list(self.runners.values()):
                 r.halt()
-                self._tick(r)
-                r.item["segments"] = r.snapshot()
+                self._sync(r)
                 self._save(r.item)
             self.runners.clear()
             self._keep_awake(False)

@@ -162,6 +162,11 @@ def make_server(engine, token, port, extension_dir, show_window=lambda: None):
                     return None
                 if verb == "delete":
                     return engine.delete(item_id, bin_file=bool(body.get("bin_file")))
+                if verb == "retry_part":
+                    return engine.retry_part(item_id, body.get("part", -1))
+                if verb == "part":
+                    flags = {k: bool(body[k]) for k in ("paused", "first") if k in body}
+                    return engine.set_part(item_id, body.get("part", -1), **flags)
                 if verb == "priority":
                     return engine.set_priority(item_id, body.get("value", 1))
                 if verb in ("reveal", "open"):

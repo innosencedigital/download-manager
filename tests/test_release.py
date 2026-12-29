@@ -15,7 +15,6 @@ class Release(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = self.tmp.name
         self.git("init", "-q")
-        self.series("1.0")
         self.commit("Add downloads")
 
     def git(self, *args):
@@ -25,36 +24,22 @@ class Release(unittest.TestCase):
     def commit(self, message):
         self.git("commit", "-q", "--allow-empty", "-m", message)
 
-    def series(self, text):
-        with open(os.path.join(self.root, "VERSION"), "w") as f:
-            f.write(text + "\n")
-
-    def test_numbers_go_up(self):
-        self.assertEqual(release.next_version(self.root), "1.0.0")
+    def test_the_bump_decides_which_number_goes_up(self):
+        nxt = lambda bump: release.next_version(self.root, bump)        # noqa: E731
+        self.assertEqual(nxt("major"), "1.0.0", "the first release")
         self.git("tag", "v1.0.0")
-        self.assertEqual(release.next_version(self.root), "", "already released")
-        self.git("tag", "v1.0.9")
-        self.git("tag", "v1.0.10")
-        self.git("tag", "vnext")
+        self.assertEqual(nxt("patch"), "", "already released")
+        for tag in ("v1.2.9", "v1.2.10", "vnext"):
+            self.git("tag", tag)
         self.commit("Fix it")
-        self.assertEqual(release.next_version(self.root), "1.0.11")
-        self.series("1.1")
-        self.assertEqual(release.next_version(self.root), "1.1.0")
-
-    def test_bad_version_file(self):
-        self.series("one")
-        self.assertRaises(SystemExit, release.next_version, self.root)
-        self.git("tag", "v2.0.0")
-        self.commit("More")
-        self.series("1.9")
-        self.assertRaises(SystemExit, release.next_version, self.root)
+        self.assertEqual([nxt(b) for b in release.BUMPS], ["2.0.0", "1.3.0", "1.2.11"])
 
     def test_notes_cover_changes_since_the_last_release(self):
         self.git("tag", "v1.0.0")
         self.commit("Add dark mode\n\n- A button\n- A setting\n\nCo-Authored-By: A <a@example.com>")
-        self.commit("Fix Resume")
+        self.commit("Fix Resume [Patch] (#7)")
         text = release.notes(self.root, "1.0.1", "11.0", False)
-        self.assertIn("### Fix Resume\n\n### Add dark mode\n\n- A button\n- A setting\n", text)
+        self.assertIn("### Fix Resume (#7)\n\n### Add dark mode\n\n- A button\n- A setting\n", text)
         self.assertNotIn("Add downloads", text)
         self.assertNotIn("example.com", text)
         self.assertIn("Haul-1.0.1-arm64.dmg", text)

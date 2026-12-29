@@ -9,6 +9,11 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 - Install it on this Mac: `./install.sh`
 - Build a DMG to share: `./build.sh` (output in `dist/`, Mac only)
 
+## Getting changes into `main`
+
+- Never push to `main`. Work on a branch and raise a pull request for the owner to merge.
+- Put `[major]`, `[minor]` or `[patch]` in the pull request's title only if merging it should publish a release.
+
 ## Layout
 
 - `haul/engine.py`: queue, transfers, SQLite storage. No UI code here.
@@ -19,7 +24,7 @@ macOS download manager. Python standard library engine, local web UI in a pywebv
 - `.claude/skills/`: how to test Haul and how to change its interface.
 - `packaging/`: PyInstaller recipe, entry point and entitlements. New files the app needs at run time must be added to `datas` in `Haul.spec`.
 - `tools/ps5_speed_test.py`: stand-alone FTP upload test for `docs/PS5-UPLOAD-PLAN.md`. Not part of the app.
-- `.github/workflows/release.yml`: tests, builds and publishes a release on each push to `main` that changes the app. `packaging/release.py` picks the version (`VERSION` plus a third number) and writes the notes from commit messages, so write those for people who use Haul: a short title, then `- ` details.
+- `.github/workflows/release.yml`: when a pull request into `main` is merged with `[major]`, `[minor]` or `[patch]` in its title, tests, builds and publishes a release. Direct pushes publish nothing. `packaging/release.py` picks the version from the newest `v` tag and writes the notes from commit messages, so write those for people who use Haul: a short title, then `- ` details.
 - `tests/test_haul.py`: includes a test server that drops, limits and changes files.
 
 ## Rules that protect people's files

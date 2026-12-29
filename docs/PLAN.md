@@ -20,7 +20,7 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - [x] Browser extension that falls back to the browser
 - [x] Automated tests
 - [x] Self-contained app and DMG build script
-- [x] A release on GitHub for each push to `main`: version number, DMG and notes
+- [x] A release on GitHub for each merged pull request marked `[major]`, `[minor]` or `[patch]`: version number, DMG and notes
 - [x] First run of `build.sh` and the app window on a real Mac
 - [ ] First run of `install.sh`
 - [ ] Extension checked in everyday Chrome on the Mac

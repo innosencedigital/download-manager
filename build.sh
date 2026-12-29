@@ -10,7 +10,9 @@
 #   HAUL_NOTARY_PROFILE   a profile saved with: xcrun notarytool store-credentials
 set -euo pipefail
 cd "$(dirname "$0")"
-HAUL_VERSION="${HAUL_VERSION:-$(cat VERSION)}"   # releases on GitHub set the full number
+# Releases on GitHub set the number. Your own builds use the newest release you have.
+HAUL_VERSION="${HAUL_VERSION:-$(git describe --tags --match 'v*' --abbrev=0 2>/dev/null | sed 's/^v//' || true)}"
+HAUL_VERSION="${HAUL_VERSION:-1.0}"
 export HAUL_VERSION
 [ "$(uname)" = Darwin ] || { echo "This has to run on a Mac."; exit 1; }
 

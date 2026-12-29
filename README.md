@@ -25,11 +25,20 @@ This builds `Haul.app`, puts it in the Applications folder inside your home fold
 
 ## Releases
 
-Each push to `main` that changes the app publishes a new release on GitHub. It takes a few minutes. GitHub runs the tests, builds the DMG for Apple silicon and lists what changed. If a test fails, nothing is published. Changes to the documents alone don't make a release.
+Merging a pull request into `main` publishes a release on GitHub if its title says which part of the version number goes up:
 
-- **Version number:** `VERSION` holds the first two numbers, and the third goes up by itself: 1.0.0, 1.0.1, 1.0.2. For a bigger update, change `VERSION` to `1.1` and the next release is 1.1.0.
-- **Release notes:** they come from your commit messages since the last release. The first line becomes a heading and the lines below it become the details, so write them for the people who use Haul.
-- **Release without a push:** on GitHub, open Actions, Release, and choose Run workflow.
+| In the title | Use it for | From 1.2.3 to |
+| --- | --- | --- |
+| `[major]` | A big change to how Haul works | 2.0.0 |
+| `[minor]` | A new feature | 1.3.0 |
+| `[patch]` | A fix or small change | 1.2.4 |
+
+For example: `Rename downloads [minor]`. Without one of these, nothing is published. Pushing straight to `main` doesn't publish anything either.
+
+GitHub runs the tests, builds the DMG for Apple silicon and lists what changed. It takes a few minutes. If a test fails, nothing is published.
+
+- **Release notes:** they come from the commit messages since the last release. The first line becomes a heading and the lines below it become the details, so write them for the people who use Haul.
+- **Forgot the title?** On GitHub, open Actions, Release, choose Run workflow and pick major, minor or patch.
 
 ## Share it
 
@@ -39,7 +48,7 @@ Send the DMG from a release, or build one yourself:
 ./build.sh
 ```
 
-This makes `dist/Haul-1.0-arm64.dmg` (or `x86_64` on an Intel Mac). The app inside is complete, so the other person doesn't need Python. They open the DMG and drag Haul to Applications.
+This makes a DMG in `dist`, such as `Haul-1.0.0-arm64.dmg` (or `x86_64` on an Intel Mac). The app inside is complete, so the other person doesn't need Python. They open the DMG and drag Haul to Applications.
 
 - **Which Macs:** a DMG works on the type of Mac that built it, Apple silicon or Intel. The script prints the oldest macOS version it supports.
 - **The security warning:** unless the app is notarised by Apple, macOS blocks it the first time. The other person tries to open it once, then goes to System Settings, Privacy & Security, and clicks Open Anyway.

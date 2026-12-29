@@ -2,63 +2,31 @@
 
 A download manager for macOS. It splits files into parts to download faster, keeps your place when you pause, quit or lose your connection, and can take over downloads from Chrome.
 
-![Download Manager's list of downloads](docs/screenshot.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img src="docs/screenshot.png" alt="The list of downloads, with progress, speed and time left for each one">
+</picture>
 
-It used to be called Haul. If you still have `Haul.app`, quit it and delete it: Download Manager uses the same settings, history and unfinished downloads.
+- Pause, stop, resume and rename downloads, even while they're running.
+- Choose how many files download at once, how many connections each one uses, and which goes first.
+- Set a start time or a speed limit.
+- See and control each part of a download.
+- Send downloads from Chrome, Edge, Brave or Arc.
+- Light and dark mode.
 
-## Try it first
+## Install
 
-```bash
-./dev.sh          # open Download Manager from the source code
-./dev.sh test     # run the automated tests
-```
+1. Download the DMG from the [latest release](https://github.com/manishaggarwalm/downloader/releases/latest). It needs a Mac with Apple silicon (M1 or later) and macOS 11 or later.
+2. Open it and drag Download Manager to Applications.
+3. Open Download Manager. macOS blocks it the first time, because Apple hasn't checked it. Go to System Settings, Privacy & Security, and click **Open Anyway**.
 
-The first run creates a Python environment in `.venv`. This copy keeps its own settings and history in `.dev-data`, so it doesn't affect an installed Download Manager. If you want to test the browser extension with it, load the one from this copy's Settings.
+To update, quit Download Manager and do the same with the new DMG. Your downloads and settings are kept. If you use the browser extension, open Download Manager once, then press reload on the extension in `chrome://extensions`.
 
-## Install it for yourself
+Download Manager used to be called Haul. If you still have `Haul.app`, quit it and delete it: Download Manager uses the same settings, history and unfinished downloads.
 
-You need Python 3.9 or later to build it. The one from [python.org](https://www.python.org/downloads/macos/) works best.
+## Use it
 
-```bash
-./install.sh
-```
-
-This builds `Download Manager.app`, puts it in the Applications folder inside your home folder and opens it. macOS will ask to let it use your Downloads folder. To update after changing the code, quit Download Manager and run the script again.
-
-## Releases
-
-Merging a pull request into `main` publishes a release on GitHub if its title says which part of the version number goes up:
-
-| In the title | Use it for | From 1.2.3 to |
-| --- | --- | --- |
-| `[major]` | A big change to how Download Manager works | 2.0.0 |
-| `[minor]` | A new feature | 1.3.0 |
-| `[patch]` | A fix or small change | 1.2.4 |
-
-For example: `Rename downloads [minor]`. Without one of these, nothing is published. Pushing straight to `main` doesn't publish anything either.
-
-GitHub runs the tests, builds the DMG for Apple silicon and lists what changed. It takes a few minutes. If a test fails, nothing is published.
-
-- **Release notes:** they come from the commit messages since the last release. The first line becomes a heading and the lines below it become the details, so write them for the people who use Download Manager.
-- **Forgot the title?** On GitHub, open Actions, Release, choose Run workflow and pick major, minor or patch.
-
-## Share it
-
-Send the DMG from a release, or build one yourself:
-
-```bash
-./build.sh
-```
-
-This makes a DMG in `dist`, such as `Download-Manager-1.0.0-arm64.dmg` (or `x86_64` on an Intel Mac). The app inside is complete, so the other person doesn't need Python. They open the DMG and drag Download Manager to Applications.
-
-- **Which Macs:** a DMG works on the type of Mac that built it, Apple silicon or Intel. The script prints the oldest macOS version it supports.
-- **The security warning:** unless the app is notarised by Apple, macOS blocks it the first time. The other person tries to open it once, then goes to System Settings, Privacy & Security, and clicks Open Anyway.
-- **Removing the warning:** join the Apple Developer Program (99 USD a year), then set the two values described at the top of `build.sh`. The script signs and notarises the DMG for you.
-
-Nothing of yours goes into the DMG. Each person gets their own settings, history and private token when they first open Download Manager.
-
-## Buttons
+Paste one or more links at the top and press **Download**. **Options** sets a start time, priority, folder and number of connections for them.
 
 | Button | What it does |
 | --- | --- |
@@ -66,8 +34,13 @@ Nothing of yours goes into the DMG. Each person gets their own settings, history
 | Stop | Keeps your progress, but **Resume all** leaves it alone. |
 | Resume | Carries on from where it left off. |
 | Delete | Unfinished: removes it and its partial file. Finished: removes the entry, and moves the file to the Bin only if you choose that. |
-| Rename | Changes the name, even while downloading. The extension is added if you leave it off. If the download has finished, the file itself is renamed. |
+| Rename | Changes the name, even while downloading. The ending, such as `.zip`, is added if you leave it off. If the download has finished, the file itself is renamed. |
 | Open | Opens the finished file. |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/parts-dark.png">
+  <img src="docs/parts.png" alt="A download with its eight parts shown, each with its own progress and speed">
+</picture>
 
 **Show parts** opens a view of each connection: how much of its part has arrived, its speed and any problem. If a part fails, the others carry on and Download Manager tries it again when a connection is free. **Retry** tries it straight away.
 
@@ -80,7 +53,7 @@ You can also control each part:
 
 The **connections** menu on each download changes how many it uses, from 1 to 16, even while it is running. More connections help when the server limits the speed of each one. They don't help when your own internet connection is the limit, and some servers refuse extra ones. If you lower the number, the parts already started stay as they are, because each one holds downloaded data. The extra ones are folded into one line and start as others finish.
 
-**Parallel downloads** in the top right sets how many files download at once (1 to 10). **Options** sets a start time, priority, folder and number of connections for new downloads.
+**Parallel downloads** in the top right sets how many files download at once (1 to 10). **Settings** has the speed limit, which all downloads share.
 
 The sun or moon button in the top right switches between light and dark. **Settings, Appearance** can also follow macOS.
 
@@ -89,6 +62,18 @@ Your Mac stays awake while something is downloading. To change that, turn off **
 ## Browser extension
 
 Works in Chrome, Edge, Brave and Arc. Open Download Manager once, then follow the steps in **Settings**. Load the extension from the folder Download Manager shows you, not from this repository: Download Manager's copy has the private token it needs to connect.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/extension-dark.png">
+  <img src="docs/extension.png" alt="The extension's pop-up, showing that it is connected and what is downloading" width="330">
+</picture>
+
+Click the extension's icon to see your downloads or change how it works:
+
+- **Catch new downloads** sends your browser's downloads to Download Manager. Turn it off to leave them to the browser.
+- **Smallest file to catch** leaves smaller files to the browser. It starts at 1 MB.
+
+To send a single link, image, video or audio file, right-click it and choose **Send to Download Manager**.
 
 If Download Manager is closed, or can't fetch the same file, the browser carries on with the download itself. The extension sends Download Manager the site's cookies so that downloads behind a sign-in work. They go only to the app on your Mac, and are erased from its database when the download finishes or is deleted.
 
@@ -123,4 +108,58 @@ Because it covers all sites, the browser warns that the extension can read and c
 
 ## Your data
 
-Settings and history are in `~/Library/Application Support/Haul`, the app's old name. To uninstall, delete that folder and Download Manager from your Applications folder (`./install.sh` uses the one inside your home folder).
+Settings and history are in `~/Library/Application Support/Haul`, the app's old name. To uninstall, delete that folder and Download Manager from your Applications folder, then remove the extension from your browser.
+
+## Work on the code
+
+### Run it from the source code
+
+```bash
+./dev.sh          # open Download Manager from the source code
+./dev.sh test     # run the automated tests
+```
+
+The first run creates a Python environment in `.venv`. This copy keeps its own settings and history in `.dev-data`, so it doesn't affect an installed Download Manager. If you want to test the browser extension with it, load the one from this copy's Settings.
+
+### Build and install it
+
+You need Python 3.9 or later to build it. The one from [python.org](https://www.python.org/downloads/macos/) works best.
+
+```bash
+./install.sh
+```
+
+This builds `Download Manager.app`, puts it in the Applications folder inside your home folder and opens it. macOS will ask to let it use your Downloads folder. To update after changing the code, quit Download Manager and run the script again.
+
+### Build a DMG to share
+
+Send the DMG from a release, or build one yourself:
+
+```bash
+./build.sh
+```
+
+This makes a DMG in `dist`, such as `Download-Manager-1.1.0-arm64.dmg` (or `x86_64` on an Intel Mac). The app inside is complete, so the other person doesn't need Python. They open the DMG and drag Download Manager to Applications.
+
+- **Which Macs:** a DMG works on the type of Mac that built it, Apple silicon or Intel. The script prints the oldest macOS version it supports.
+- **The security warning:** unless the app is notarised by Apple, macOS blocks it the first time. The other person tries to open it once, then goes to System Settings, Privacy & Security, and clicks Open Anyway.
+- **Removing the warning:** join the Apple Developer Program (99 USD a year), then set the two values described at the top of `build.sh`. The script signs and notarises the DMG for you.
+
+Nothing of yours goes into the DMG. Each person gets their own settings, history and private token when they first open Download Manager.
+
+### Publish a release
+
+Merging a pull request into `main` publishes a release on GitHub if its title says which part of the version number goes up:
+
+| In the title | Use it for | From 1.2.3 to |
+| --- | --- | --- |
+| `[major]` | A big change to how Download Manager works | 2.0.0 |
+| `[minor]` | A new feature | 1.3.0 |
+| `[patch]` | A fix or small change | 1.2.4 |
+
+For example: `Rename downloads [minor]`. Without one of these, nothing is published. Pushing straight to `main` doesn't publish anything either.
+
+GitHub runs the tests, builds the DMG for Apple silicon and lists what changed. It takes a few minutes. If a test fails, nothing is published.
+
+- **Release notes:** they come from the commit messages since the last release. The first line becomes a heading and the lines below it become the details, so write them for the people who use Download Manager.
+- **Forgot the title?** On GitHub, open Actions, Release, choose Run workflow and pick major, minor or patch.

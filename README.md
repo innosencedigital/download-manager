@@ -16,7 +16,7 @@ Download Manager is a free app for macOS. It splits files into parts to download
 
 ## Install
 
-1. Download the DMG from the [latest release](https://github.com/manishaggarwalm/downloader/releases/latest). It needs a Mac with Apple silicon (M1 or later) and macOS 11 or later.
+1. Download the DMG from the [latest release](https://github.com/manishaggarwalm/download-manager/releases/latest). It needs a Mac with Apple silicon (M1 or later) and macOS 11 or later.
 2. Open it and drag Download Manager to Applications.
 3. Open Download Manager. macOS blocks it the first time, because Apple hasn't checked it. Go to System Settings, Privacy & Security, and click **Open Anyway**.
 

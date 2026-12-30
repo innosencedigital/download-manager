@@ -1,6 +1,6 @@
-# Download Manager
+# Free Download Manager for Mac
 
-A download manager for macOS. It splits files into parts to download faster, keeps your place when you pause, quit or lose your connection, and can take over downloads from Chrome.
+Download Manager is a free app for macOS. It splits files into parts to download faster, keeps your place when you pause, quit or lose your connection, and can take over downloads from Chrome.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
@@ -16,7 +16,7 @@ A download manager for macOS. It splits files into parts to download faster, kee
 
 ## Install
 
-1. Download the DMG from the [latest release](https://github.com/manishaggarwalm/downloader/releases/latest). It needs a Mac with Apple silicon (M1 or later) and macOS 11 or later.
+1. Download the DMG from the [latest release](https://github.com/manishaggarwalm/download-manager/releases/latest). It needs a Mac with Apple silicon (M1 or later) and macOS 11 or later.
 2. Open it and drag Download Manager to Applications.
 3. Open Download Manager. macOS blocks it the first time, because Apple hasn't checked it. Go to System Settings, Privacy & Security, and click **Open Anyway**.
 
@@ -27,6 +27,11 @@ Download Manager used to be called Haul. If you still have `Haul.app`, quit it a
 ## Use it
 
 Paste one or more links at the top and press **Download**. **Options** sets a start time, priority, folder and number of connections for them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.gif">
+  <img src="docs/demo.gif" alt="Two links are pasted and start downloading. One is opened to show its eight parts, paused, resumed and finished.">
+</picture>
 
 | Button | What it does |
 | --- | --- |

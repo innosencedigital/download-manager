@@ -28,6 +28,11 @@ Download Manager used to be called Haul. If you still have `Haul.app`, quit it a
 
 Paste one or more links at the top and press **Download**. **Options** sets a start time, priority, folder and number of connections for them.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.gif">
+  <img src="docs/demo.gif" alt="Two links are pasted and start downloading. One is opened to show its eight parts, paused, resumed and finished.">
+</picture>
+
 | Button | What it does |
 | --- | --- |
 | Pause | Keeps your progress. **Resume all** starts it again. |

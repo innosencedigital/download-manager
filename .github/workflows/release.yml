@@ -1,6 +1,6 @@
 # When a pull request with [major], [minor] or [patch] in its title is merged into
-# main: test it, build the DMG, and publish it with release notes under the next
-# version number. Other pull requests, and direct pushes, don't make a release.
+# main: test it, build the Mac and Windows apps, and publish them with release notes under
+# the next version number. Other pull requests, and direct pushes, don't make a release.
 name: Release
 
 on:
@@ -17,11 +17,8 @@ on:
 permissions:
   contents: read
 
-env:
-  COMMIT: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
-
 jobs:
-  test:
+  release:
     # contains() ignores capitals, so [Minor] works too.
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
@@ -29,66 +26,12 @@ jobs:
        (contains(github.event.pull_request.title, '[major]') ||
         contains(github.event.pull_request.title, '[minor]') ||
         contains(github.event.pull_request.title, '[patch]')))
-    runs-on: ubuntu-latest        # the engine runs anywhere, and Mac time costs more
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.COMMIT }}
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - run: python -m unittest discover tests -v
-
-  release:
-    needs: test                   # skipped too if the title has no tag
     concurrency: release          # one at a time, so two can't take the same number
-    runs-on: macos-15             # Apple silicon
-    timeout-minutes: 20
     permissions:
-      contents: write             # to publish the release
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.COMMIT }}
-          fetch-depth: 0          # the notes need the full history and its tags
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"  # the python.org build, so the app runs on older macOS too
-
-      - name: Choose the version number
-        env:
-          BUMP: >-
-            ${{ inputs.bump ||
-                contains(github.event.pull_request.title, '[major]') && 'major' ||
-                contains(github.event.pull_request.title, '[minor]') && 'minor' || 'patch' }}
-        run: |
-          version=$(python packaging/release.py version "$BUMP")
-          [ -n "$version" ] || echo "This commit has already been released."
-          echo "HAUL_VERSION=$version" >> "$GITHUB_ENV"
-          echo "HAUL_RELEASED=$(date +%s)" >> "$GITHUB_ENV"   # shown in the app
-
-      - name: Build the DMG
-        if: env.HAUL_VERSION != ''
-        run: ./build.sh
-
-      - name: Check that the app starts
-        if: env.HAUL_VERSION != ''
-        run: |
-          export HAUL_DATA="$RUNNER_TEMP/haul" HAUL_PORT=47999
-          "dist/Download Manager.app/Contents/MacOS/Download Manager" &
-          app=$!
-          curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-connrefused \
-            --output /dev/null http://127.0.0.1:47999/theme.js
-          kill -0 $app
-          kill -9 $app
-
-      - name: Publish the release
-        if: env.HAUL_VERSION != ''
-        run: |
-          python packaging/release.py notes "$HAUL_VERSION" "dist/Download Manager.app" > notes.md
-          cat notes.md >> "$GITHUB_STEP_SUMMARY"
-          gh release create "v$HAUL_VERSION" "dist/Download-Manager-$HAUL_VERSION-arm64.dmg" \
-            --target "$COMMIT" --title "Download Manager $HAUL_VERSION" --notes-file notes.md
+      contents: write             # for the last job, which publishes
+    uses: ./.github/workflows/build.yml
+    with:
+      bump: >-
+        ${{ inputs.bump ||
+            contains(github.event.pull_request.title, '[major]') && 'major' ||
+            contains(github.event.pull_request.title, '[minor]') && 'minor' || 'patch' }}

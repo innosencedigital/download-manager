@@ -6,13 +6,17 @@ Host header is checked, so web pages you visit can't control the app.
 import hmac
 import json
 import os
+import socket
 import subprocess
 import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import ABOUT
-from .engine import Busy, Fatal, clean_url, probe
+from .engine import WINDOWS, Busy, Fatal, clean_url, probe
+
+if WINDOWS:
+    from . import windows
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -20,19 +24,45 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/style.css": ("style.css", "text/css"), "/icon.png": ("icon.png", "image/png")}
 MAX_BODY = 1024 * 1024
 HANDOFF_HEADERS = ("Cookie", "Referer", "User-Agent")
+# The interface and the extension are written for a Mac. On Windows, these are swapped.
+WINDOWS_WORDS = ((b"This Mac", b"This PC"), (b"this Mac", b"this PC"),
+                 (b"Keep Mac awake", b"Keep PC awake"), (b"Same as macOS", b"Same as Windows"),
+                 (b"Show in Finder", b"Show in File Explorer"),
+                 (b"Move file to Bin", b"Move file to Recycle Bin"))
+
+
+def suit_system(page, for_windows=WINDOWS):
+    """Use the words of the system this is running on. Takes and returns bytes."""
+    if for_windows:
+        for mac, other in WINDOWS_WORDS:
+            page = page.replace(mac, other)
+    return page
 
 
 def reveal(path):
+    if WINDOWS:
+        windows.reveal(path)
     if sys.platform == "darwin":
         subprocess.Popen(["/usr/bin/open", "-R", path])
 
 
 def open_file(path):
+    if WINDOWS:
+        try:
+            os.startfile(path)
+        except OSError as e:
+            if e.winerror == 1155:
+                raise Fatal("No app on this PC opens this kind of file. Install one, then "
+                            "try again.")
+            if e.winerror != 1223:                 # the person said no to a Windows question
+                raise Fatal("Windows couldn't open the file: %s" % e.strerror)
     if sys.platform == "darwin":
         subprocess.Popen(["/usr/bin/open", path])
 
 
 def choose_folder(start):
+    if WINDOWS:
+        return windows.choose_folder(start, "Save downloads in")
     if sys.platform != "darwin":
         return None
     script = ('on run argv\nactivate\nreturn POSIX path of (choose folder with prompt '
@@ -103,6 +133,8 @@ def make_server(engine, token, port, extension_dir, show_window=lambda: None,
                 if name == "index.html":
                     page = page.replace(b'data-choice="system"', b'data-choice="%s"'
                                         % engine.settings["theme"].encode())
+                if name in ("index.html", "app.js"):
+                    page = suit_system(page)
                 return self.reply(200, page, ctype)
             if parts.path == "/api/state":
                 return self.reply(200, dict(engine.state(), about=ABOUT))
@@ -195,6 +227,12 @@ def make_server(engine, token, port, extension_dir, show_window=lambda: None,
 
     class Server(ThreadingHTTPServer):
         daemon_threads = True
-        allow_reuse_address = True
+        # On Windows this would let another program share the port and read what's sent to it.
+        allow_reuse_address = not WINDOWS
+
+        def server_bind(self):
+            if WINDOWS:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
 
     return Server(("127.0.0.1", port), Handler)

@@ -28,6 +28,7 @@ body {
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--water); outline-offset: 2px; }
+a { color: var(--water); }
 h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
 p { margin: 0; max-width: 65ch; }
 

@@ -1,6 +1,8 @@
 # Free Download Manager for Mac and Windows
 
-Download Manager is a free app for macOS and Windows. It splits files into parts to download faster, keeps your place when you pause, quit or lose your connection, and can take over downloads from Chrome.
+Download Manager is a free app for macOS and Windows. It splits files into parts to download faster, keeps your place when you pause, quit or lose your connection, and can take over downloads from your browser.
+
+**[Download the latest version](https://github.com/innosencedigital/download-manager/releases/latest)** for a Mac with Apple silicon (macOS 11 or later) or a 64-bit PC (Windows 10 or 11). Then follow the steps for [Mac](#on-a-mac) or [Windows](#on-windows).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
@@ -13,6 +15,7 @@ Download Manager is a free app for macOS and Windows. It splits files into parts
 - Set a start time or a speed limit.
 - See and control each part of a download.
 - Send downloads from Chrome, Edge, Brave or Arc.
+- Close the window and downloads carry on, with an icon in the Mac menu bar or beside the clock on Windows.
 - Light and dark mode.
 
 ## Install

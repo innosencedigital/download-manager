@@ -4,20 +4,30 @@ import os
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 import webbrowser
 
 from . import ABOUT, menubar
-from .engine import Engine
-from .server import WEB, make_server
+from .engine import WINDOWS, Engine
+from .server import WEB, make_server, suit_system
+
+if WINDOWS:
+    from . import windows
+    from .tray import Tray
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.environ.get("HAUL_DATA") or os.path.expanduser(
-    "~/Library/Application Support/Haul" if sys.platform == "darwin" else "~/.haul")
+DATA = os.environ.get("HAUL_DATA") or (
+    os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Haul") if WINDOWS
+    else os.path.expanduser(
+        "~/Library/Application Support/Haul" if sys.platform == "darwin" else "~/.haul"))
 PORT = int(os.environ.get("HAUL_PORT", "47615"))
+ICON = os.path.join(ROOT, "packaging", "icon.ico")        # only used on Windows
+WEBVIEW2 = "https://developer.microsoft.com/microsoft-edge/webview2/"
 
 
 def title(about):
@@ -45,6 +55,13 @@ def write_extension(token):
     """Copy the browser extension out with the address, token and version filled in."""
     out = os.path.join(DATA, "extension")
     shutil.copytree(os.path.join(ROOT, "extension"), out, dirs_exist_ok=True)
+    for name in ("manifest.json", "popup.js"):
+        path = os.path.join(out, name)
+        with open(path, "rb") as f:
+            text = f.read()
+        if suit_system(text) != text:
+            with open(path, "wb") as f:
+                f.write(suit_system(text))
     with open(os.path.join(out, "config.js"), "w") as f:
         f.write("const HAUL = %s;\n" % json.dumps(
             {"base": "http://127.0.0.1:%d" % PORT, "token": token, "about": ABOUT}))
@@ -63,6 +80,8 @@ def fail(message):
         subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
                         'display alert "Download Manager could not start" message (item 1 of argv)',
                         "-e", "end run", message])
+    if WINDOWS and getattr(sys, "frozen", False):
+        windows.alert("Download Manager could not start", message)
     sys.exit(message)
 
 
@@ -73,7 +92,22 @@ def notify(item):
                           "-e", "end run", item["name"]], stderr=subprocess.DEVNULL)
 
 
+def port_is_free():
+    """Windows takes two seconds to say that nothing is listening. This is quicker."""
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            s.bind(("127.0.0.1", PORT))
+            return True
+        except OSError:
+            return False
+
+
 def already_running(token):
+    if WINDOWS:
+        if port_is_free():
+            return False
+        windows.let_others_come_forward()
     req = urllib.request.Request("http://127.0.0.1:%d/api/show" % PORT, data=b"{}",
                                  headers={"X-Haul-Token": token})
     try:
@@ -145,6 +179,16 @@ def stay_responsive():
         print("background activity:", e, file=sys.stderr)
 
 
+def check_webview():
+    """Without WebView2, pywebview uses Internet Explorer, which can't show the interface."""
+    from webview.platforms import winforms
+    if winforms.renderer != "edgechromium":
+        webbrowser.open(WEBVIEW2)
+        fail("Download Manager needs Microsoft Edge WebView2 to show its window. Install the "
+             "Evergreen version from the page that has opened in your browser, then open "
+             "Download Manager again.")
+
+
 def main():
     token = load_token()
     url = "http://127.0.0.1:%d/#%s" % (PORT, token)
@@ -152,18 +196,32 @@ def main():
         if "--browser" in sys.argv:
             webbrowser.open(url)
         return
-    window = []
+    if WINDOWS:
+        windows.mark_open()
+        if sys.stderr is None:                   # the built app has no console to show problems
+            sys.stdout = sys.stderr = open(os.path.join(DATA, "log.txt"), "w", buffering=1,
+                                           encoding="utf-8")
+    window, tray = [], []
 
     def show():
-        if window:
+        if tray:
+            tray[0].show()
+        elif window:
             window[0].restore()
             window[0].show()
 
     def on_theme(theme):
         if window and sys.platform == "darwin":
             match_title_bar(theme)
+        if tray:
+            tray[0].theme(theme)
 
-    engine = Engine(DATA, on_complete=notify, start=False)
+    def finished(item):
+        notify(item)
+        if tray:
+            tray[0].notify("Download finished", item["name"])
+
+    engine = Engine(DATA, on_complete=finished, start=False)
     try:
         server = make_server(engine, token, PORT, os.path.join(DATA, "extension"), show, on_theme)
     except OSError:
@@ -187,14 +245,22 @@ def main():
                 match_title_bar(engine.settings["theme"])
                 activity = stay_responsive()     # noqa: F841 (lasts while referenced)
                 icon = menubar.add(engine, show)   # noqa: F841 (same)
+            if WINDOWS:
+                check_webview()
             window.append(webview.create_window(title(ABOUT), url, width=960, height=680,
                                                 min_size=(560, 420)))
-            webview.start()
+            if WINDOWS:
+                tray.append(Tray(engine, window[0], ICON))
+                window[0].events.loaded += tray[0].allow_paste
+                webview.start(icon=ICON)
+            else:
+                webview.start()
         else:
             print("Download Manager is running. Press Ctrl+C to quit.")
             if "--no-open" not in sys.argv:
                 webbrowser.open(url)
-            threading.Event().wait()
+            while True:                          # Windows ignores Ctrl+C during a longer wait
+                time.sleep(1)
     except KeyboardInterrupt:
         pass
     finally:

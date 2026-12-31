@@ -25,6 +25,10 @@ import urllib.request
 import uuid
 from email.message import Message
 
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    from . import windows
+
 CHUNK = 128 * 1024
 MIN_SPLIT = 1024 * 1024        # never split a remainder smaller than this
 TIMEOUT = 30                   # seconds without data before reconnecting
@@ -32,11 +36,12 @@ GIVE_UP_AFTER = 45             # seconds without progress before freeing the slo
 MAX_AUTO_RETRIES = 10
 PART_SUFFIX = ".haulpart"
 SAMPLE = 64 * 1024             # saved bytes compared before trusting a new link
-USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-              "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
+USER_AGENT = ("Mozilla/5.0 (%s) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Chrome/140.0.0.0 Safari/537.36" % (
+                  "Windows NT 10.0; Win64; x64" if WINDOWS else "Macintosh; Intel Mac OS X 10_15_7"))
 
 DEFAULTS = {
-    "folder": os.path.expanduser("~/Downloads"),
+    "folder": windows.downloads_folder() if WINDOWS else os.path.expanduser("~/Downloads"),
     "max_parallel": 3,
     "connections": 8,
     "speed_limit_kb": 0,
@@ -153,13 +158,24 @@ def filename_from(resp_headers, url):
     return safe_name(name)
 
 
-def safe_name(name):
+# Windows treats these as devices, not files, whatever ending they have.
+RESERVED = re.compile(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(COM|LPT)[0-9\u00b9\u00b2\u00b3]", re.I)
+
+
+def safe_name(name, for_windows=WINDOWS):
     name = re.sub(r"[\x00-\x1f\x7f/\\:]", "_", name or "").strip().lstrip(".")
+    if for_windows:
+        name = re.sub(r'[<>"|?*]', "_", name).rstrip(". ")
     stem, ext = os.path.splitext(name)
     if len(ext.encode()) > 20:
         stem, ext = name, ""
     stem = stem.encode()[:200].decode("utf-8", "ignore").strip()
-    return (stem + ext) if stem else "download" + ext
+    name = (stem + ext) if stem else "download" + ext
+    if for_windows:
+        name = name.rstrip(". ")                       # Windows drops these without saying so
+        if RESERVED.fullmatch(name.split(".")[0].rstrip()):
+            name = "_" + name
+    return name
 
 
 def split_ext(name):
@@ -189,6 +205,41 @@ def probe(url, headers=None, timeout=TIMEOUT):
         return {"size": size, "resumable": resumable, "validator": validator,
                 "name": filename_from(h, resp.geturl()),
                 "mime": h.get_content_type()}
+
+
+# ---------------------------------------------------------------- files
+
+def open_part(path):
+    """Open an unfinished file for writing, so that it can be renamed while it is open."""
+    if WINDOWS:
+        return windows.open_part(path)
+    return os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+
+
+def write_at(fd, data, pos):
+    """Call with Runner.lock held: without pwrite, the place to write is shared."""
+    if hasattr(os, "pwrite"):
+        return os.pwrite(fd, data, pos)
+    os.lseek(fd, pos, os.SEEK_SET)
+    return os.write(fd, data)
+
+
+def move(old, new):
+    if WINDOWS:
+        windows.patiently(os.rename, old, new)
+    else:
+        os.rename(old, new)
+
+
+def remove(path):
+    if WINDOWS:
+        try:
+            windows.patiently(os.unlink, path)
+        except PermissionError:
+            raise Fatal("Another program is using %s. Close it there, then try again."
+                        % os.path.basename(path))
+    else:
+        os.unlink(path)
 
 
 # ---------------------------------------------------------------- speed limiter
@@ -435,7 +486,7 @@ class Runner(threading.Thread):
             if self.stop.is_set():
                 return
             try:
-                fd = os.open(it["part"], os.O_RDWR | os.O_CREAT, 0o644)
+                fd = open_part(it["part"])
             except OSError as e:
                 raise Fatal("Can't write to the save folder: %s" % e.strerror)
             with self.lock:
@@ -599,7 +650,7 @@ class Runner(threading.Thread):
                     view = memoryview(data)
                     try:
                         while view:
-                            n = os.pwrite(self.fd, view, seg.pos)
+                            n = write_at(self.fd, view, seg.pos)
                             seg.pos += n
                             view = view[n:]
                     except OSError as e:
@@ -617,6 +668,13 @@ class Runner(threading.Thread):
 
 
 def move_to_bin(path):
+    if WINDOWS:
+        if not windows.has_bin(path):
+            raise Fatal("The drive this file is on has no Recycle Bin. To delete the file for "
+                        "good, use File Explorer.")
+        if not windows.recycle(path):
+            raise Fatal("Windows didn't move that file to the Recycle Bin.")
+        return
     if sys.platform != "darwin":
         raise Fatal("Moving files to the Bin only works on a Mac.")
     try:
@@ -739,7 +797,12 @@ class Engine:
             self._keep_awake(bool(self.runners) and self.settings["keep_awake"])
 
     def _keep_awake(self, on):
-        """Stop the Mac going to sleep while something is downloading."""
+        """Stop the computer going to sleep while something is downloading."""
+        if WINDOWS:                    # only the queue's thread turns this on, and close() ends it
+            if on != bool(self.awake):
+                windows.keep_awake(on)
+                self.awake = on or None
+            return
         if sys.platform != "darwin":
             return
         if on and self.awake is None:
@@ -783,7 +846,8 @@ class Engine:
         Otherwise a new download could be given the same part file and ruin both.
         """
         others = [i for i in self.items.values()
-                  if i is not it and i["status"] in UNFINISHED and i["folder"] == it["folder"]]
+                  if i is not it and i["status"] in UNFINISHED
+                  and os.path.normcase(i["folder"]) == os.path.normcase(it["folder"])]
         parts = {os.path.basename(i["part"])[:-len(PART_SUFFIX)].lower()
                  for i in others if i.get("part")}
         return parts | {i["name"].lower() for i in others}
@@ -816,7 +880,7 @@ class Engine:
                 try:
                     it["name"] = self._free_name(it)
                     final = os.path.join(it["folder"], it["name"])
-                    os.rename(it["part"], final)
+                    move(it["part"], final)
                     self._finish(it, final)
                     done = it
                 except OSError as e:
@@ -848,7 +912,9 @@ class Engine:
 
     @staticmethod
     def _mark_downloaded(it):
-        """Tag the file as web content so macOS checks apps before opening them."""
+        """Tag the file as web content so the system checks apps before opening them."""
+        if WINDOWS:
+            windows.mark_from_web(it["path"])
         if sys.platform == "darwin":
             tag = "0081;%x;Download Manager;" % int(time.time())
             subprocess.run(["/usr/bin/xattr", "-w", "com.apple.quarantine", tag, it["path"]],
@@ -1051,6 +1117,10 @@ class Engine:
 
     def delete(self, item_id, bin_file=False):
         """Take a download off the list. A finished file stays unless bin_file is set."""
+        if WINDOWS and bin_file:       # without the lock, as Windows may ask a question first
+            it = self.get(item_id)
+            if it["status"] == "completed" and os.path.exists(it["path"]):
+                move_to_bin(it["path"])
         with self.lock:
             it = self.get(item_id)
             if it["status"] in UNFINISHED:
@@ -1066,7 +1136,7 @@ class Engine:
     def _drop_part(it):
         if it.get("part"):
             try:
-                os.unlink(it["part"])
+                remove(it["part"])
             except FileNotFoundError:
                 pass
             it["part"] = None
@@ -1105,7 +1175,7 @@ class Engine:
                 raise Fatal("That folder already has a file called %s. Choose another name." % new)
             if finished:
                 try:
-                    os.rename(it["path"], target)
+                    move(it["path"], target)
                 except OSError as e:
                     raise Fatal("Couldn't rename the file: %s" % e.strerror)
                 it["path"] = target
@@ -1130,7 +1200,7 @@ class Engine:
         it.update(name=name, named=True, part=new, part_was=old)
         self._save(it)
         try:
-            os.rename(old, new)
+            move(old, new)
         except FileNotFoundError:
             pass                                   # not created yet, or deleted by someone
         except OSError as e:
@@ -1148,7 +1218,7 @@ class Engine:
             try:
                 if os.path.lexists(it["part"]):
                     raise FileExistsError
-                os.rename(old, it["part"])
+                move(old, it["part"])
             except OSError:
                 it["part"] = old                   # it still works under its old name
 

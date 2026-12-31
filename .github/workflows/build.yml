@@ -1,0 +1,172 @@
+# Test Download Manager and build it for macOS and Windows.
+#
+# On an open pull request this only tests and builds, so problems show before merging. The
+# apps are kept with the run for a week. release.yml uses it too, and then the last job
+# publishes them. That job needs all the others, so a release has both apps or doesn't exist.
+name: Build
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+    inputs:
+      bump:
+        description: Which part of the version number goes up
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  COMMIT: ${{ github.event.pull_request.merged && github.event.pull_request.merge_commit_sha || github.sha }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m unittest discover tests -v
+
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      number: ${{ steps.choose.outputs.number }}      # empty if this commit is already released
+      released: ${{ steps.choose.outputs.released }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          fetch-depth: 0          # for the tags
+      - id: choose
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          number=$(python3 packaging/release.py version "${BUMP:-patch}")
+          [ -n "$number" ] || echo "This commit has already been released."
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          # The release time, shown in the app. Left out of trial builds.
+          [ -z "$BUMP" ] || echo "released=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+  mac:
+    needs: version
+    if: needs.version.outputs.number != ''
+    runs-on: macos-15             # Apple silicon
+    timeout-minutes: 20
+    env:
+      HAUL_VERSION: ${{ needs.version.outputs.number }}
+      HAUL_RELEASED: ${{ needs.version.outputs.released }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          fetch-depth: 0          # the notes need the full history and its tags
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"  # the python.org build, so the app runs on older macOS too
+
+      - name: Build the DMG
+        run: ./build.sh
+
+      - name: Check that the app starts
+        run: |
+          export HAUL_DATA="$RUNNER_TEMP/haul" HAUL_PORT=47999
+          "dist/Download Manager.app/Contents/MacOS/Download Manager" &
+          app=$!
+          curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-connrefused \
+            --output /dev/null http://127.0.0.1:47999/theme.js
+          kill -0 $app
+          kill -9 $app
+
+      - name: Write the release notes
+        run: |
+          python packaging/release.py notes "$HAUL_VERSION" "dist/Download Manager.app" > dist/notes.md
+          cat dist/notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: |
+            dist/Download-Manager-*.dmg
+            dist/notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    needs: version
+    if: needs.version.outputs.number != ''
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      HAUL_VERSION: ${{ needs.version.outputs.number }}
+      HAUL_RELEASED: ${{ needs.version.outputs.released }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Build the installer and the portable .exe
+        id: build
+        run: python packaging/build_windows.py
+
+      # One after the other, as they share the screen.
+      - name: Check the portable app
+        run: python packaging/check_windows.py "dist/Download-Manager-${env:HAUL_VERSION}-portable.exe" "$env:RUNNER_TEMP/check/portable"
+
+      - name: Check the installer and the app it installs
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python packaging/check_windows.py "dist/Download-Manager-${env:HAUL_VERSION}-setup.exe" "$env:RUNNER_TEMP/check/setup"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/Download-Manager-*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the pictures of the window
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-pictures
+          path: ${{ runner.temp }}/check/*/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    needs: [test, version, mac, windows]     # skipped if any of them failed or was skipped
+    if: inputs.bump != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write             # to publish the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+      # gh adds every file to a draft, then makes it public, so nobody sees half a release.
+      - run: |
+          gh release create "v$VERSION" "Download-Manager-$VERSION-arm64.dmg" \
+            "Download-Manager-$VERSION-setup.exe" "Download-Manager-$VERSION-portable.exe" \
+            --target "$COMMIT" --title "Download Manager $VERSION" --notes-file notes.md

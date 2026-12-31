@@ -52,6 +52,6 @@ input[type=number] { width: 62px; padding: 5px 8px; font: inherit; color: var(--
 #show { display: block; width: calc(100% - 28px); margin: 4px 14px 14px; padding: 8px; font: inherit; font-weight: 600; color: var(--water-ink); background: var(--water); border: 0; border-radius: 7px; cursor: pointer; }
 #show:hover { filter: brightness(1.1); }
 #reload { margin: 0 14px 12px; padding: 9px 11px; border-radius: 7px; font-size: 12px; background: var(--amber-bg); color: var(--amber); }
-#reload code { font: 11.5px ui-monospace, Menlo, monospace; }
+#reload code { font: 11.5px ui-monospace, Menlo, Consolas, monospace; }
 footer { padding: 8px 14px 9px; border-top: 1px solid var(--line); background: var(--paper); font-size: 12px; color: var(--soft); }
 @media (prefers-reduced-motion: no-preference) { [role=switch]::after { transition: left .12s; } }

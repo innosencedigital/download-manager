@@ -1,4 +1,5 @@
 """Run with: python3 -m unittest discover tests -v"""
+import ctypes
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ import haul                                                     # noqa: E402
 import haul.__main__ as app                                     # noqa: E402
 from haul import menubar                                         # noqa: E402
 from haul import engine as eng                                   # noqa: E402
+from haul import server                                          # noqa: E402
 from haul.server import make_server                              # noqa: E402
 
 DATA = random.Random(1).randbytes(12 * 1024 * 1024)
@@ -701,17 +703,17 @@ class Rename(Base):
 
     def test_just_as_the_file_is_opened(self):
         i = self.paused()
-        kept, real, renames = self.done_bytes(i), os.open, []
+        kept, real, renames = self.done_bytes(i), eng.open_part, []
 
-        def slow_open(path, *args, **kw):
-            if str(path).endswith(eng.PART_SUFFIX) and not renames:
+        def slow_open(path):
+            if not renames:
                 t = threading.Thread(target=self.e.rename, args=(i, "new.bin"))
                 renames.append(t)
                 t.start()
                 t.join(0.5)                # long enough to get in between, if it can
-            return real(path, *args, **kw)
+            return real(path)
 
-        with mock.patch.object(eng.os, "open", slow_open):
+        with mock.patch.object(eng, "open_part", slow_open):
             self.e.resume(i)
             self.until(lambda: self.done_bytes(i) > kept)
         renames[0].join()
@@ -877,6 +879,172 @@ class Api(Base):
         self.assertEqual(code, 200)
         self.finish(json.loads(body)["id"])
         self.assertTrue(all(c == "a=1" for p, c in self.site.cookies if p == "/file.bin"))
+
+
+class SuitedToWindows(unittest.TestCase):
+    """Parts of Windows support that can be tested anywhere."""
+
+    def test_names_windows_forbids(self):
+        for name, safe in (
+                ('what? "a*b" <c>|d.zip', "what_ _a_b_ _c__d.zip"), ("C:\\x/y.txt", "C__x_y.txt"),
+                ("report. . ", "report"), ("a.zip.", "a.zip"), ("...", "download"),
+                ("CON", "_CON"), ("nul.tar.gz", "_nul.tar.gz"), ("com1 .txt", "_com1.txt"),
+                ("LPT\u00b9.pdf", "_LPT\u00b9.pdf"), ("console.log", "console.log"),
+                ("com10.txt", "com10.txt"), ("r\u00e9sum\u00e9.zip", "r\u00e9sum\u00e9.zip")):
+            self.assertEqual(eng.safe_name(name, for_windows=True), safe)
+            self.assertEqual(eng.safe_name(safe, for_windows=True), safe, "nothing left to change")
+        self.assertEqual(eng.safe_name('a?"b.zip.', for_windows=False), 'a?"b.zip.')
+
+    def test_wording(self):
+        files = [os.path.join(app.ROOT, *p) for p in (
+            ("haul", "web", "index.html"), ("haul", "web", "app.js"),
+            ("extension", "popup.js"), ("extension", "manifest.json"))]
+        text = b""
+        for path in files:
+            with open(path, "rb") as f:
+                text += f.read()
+        for mac, _ in server.WINDOWS_WORDS:
+            self.assertIn(mac, text, "the wording changed, so change WINDOWS_WORDS too")
+        self.assertEqual(server.suit_system(text, for_windows=False), text)
+        self.assertIsNone(re.search(rb"\bMac\b|macOS|Finder|to Bin",
+                                    server.suit_system(text, for_windows=True)))
+
+    def test_writing_without_pwrite(self):
+        with tempfile.TemporaryFile() as f, mock.patch.object(eng, "os", mock.Mock(
+                spec=["lseek", "write", "SEEK_SET"], lseek=os.lseek, write=os.write,
+                SEEK_SET=os.SEEK_SET)):
+            eng.write_at(f.fileno(), b"end", 7)
+            eng.write_at(f.fileno(), memoryview(b"start"), 0)
+            f.seek(0)
+            self.assertEqual(f.read(), b"start\0\0end")
+
+
+@unittest.skipUnless(eng.WINDOWS, "needs Windows")
+class OnWindows(Base):
+    def test_part_file_is_binary_sparse_and_can_be_renamed_while_open(self):
+        old, new = (os.path.join(self.out, n) for n in ("a.haulpart", "b.haulpart"))
+        fd = eng.open_part(old)
+        try:
+            eng.write_at(fd, b"1\n2\r\n\x1a3", 3_000_000)
+            eng.move(old, new)
+            eng.write_at(fd, b"start", 0)
+        finally:
+            os.close(fd)
+        with open(new, "rb") as f:
+            data = f.read()
+        self.assertEqual((data[:5], data[3_000_000:]), (b"start", b"1\n2\r\n\x1a3"))
+        self.assertTrue(os.stat(new).st_file_attributes & 0x200, "sparse")
+        with self.assertRaises(FileNotFoundError):
+            eng.open_part(os.path.join(self.out, "missing", "a.haulpart"))
+
+    def test_waits_for_a_virus_scanner(self):
+        i = self.add("/file.bin")
+        self.finish(i)
+        path = self.e.items[i]["path"]
+        held = open(path, "rb")
+        threading.Timer(0.3, held.close).start()
+        self.e.rename(i, "after.bin")
+        self.assertEqual(os.listdir(self.out), ["after.bin"])
+
+    def test_file_held_by_another_program(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 1_000_000)
+        with open(self.e.items[i]["part"], "rb"):
+            with self.assertRaisesRegex(eng.Fatal, "using slow.bin.haulpart"):
+                self.e.delete(i)
+            self.assertEqual(self.status(i), "stopped")
+            kept = self.done_bytes(i)
+            self.assertGreater(kept, 1_000_000)
+        self.e.resume(i)
+        self.finish(i)
+
+    def test_finishing_a_file_held_by_another_program(self):
+        i = self.add("/slow.bin")
+        self.until(lambda: self.done_bytes(i) > 1_000_000)
+        with open(self.e.items[i]["part"], "rb"):
+            self.site.fast = True
+            self.until(lambda: self.status(i) == "error")
+            self.assertIn("another process", self.e.items[i]["error"])
+        self.site.ranges.clear()
+        self.e.resume(i)
+        self.finish(i)
+        self.assertEqual(self.site.ranges, [], "nothing was downloaded twice")
+
+    def test_folders_that_differ_only_in_capitals(self):
+        self.e.update_settings({"max_parallel": 2})
+        a = self.add("/slow.bin")
+        b = self.add("/slow.bin", folder=self.out.upper())
+        self.until(lambda: self.done_bytes(a) and self.done_bytes(b))
+        self.assertNotEqual(self.e.items[a]["name"], self.e.items[b]["name"])
+        self.finish(a)
+        self.finish(b)
+
+    def test_finished_file_is_marked_and_can_go_to_the_recycle_bin(self):
+        i = self.add("/file.bin")
+        self.finish(i)
+        path = self.e.items[i]["path"]
+
+        def marked():
+            try:
+                with open(path + ":Zone.Identifier") as f:
+                    return "ZoneId=3" in f.read()
+            except OSError:
+                return False
+
+        self.until(marked, 5)
+        self.e.delete(i, bin_file=True)
+        self.assertEqual((os.listdir(self.out), self.e.history()), ([], []))
+
+    def test_no_recycle_bin_keeps_the_file(self):
+        i = self.add("/file.bin")
+        self.finish(i)
+        with mock.patch.object(eng.windows, "drive_type", return_value=2):
+            with self.assertRaisesRegex(eng.Fatal, "no Recycle Bin"):
+                self.e.delete(i, bin_file=True)
+        self.assertEqual((os.listdir(self.out), len(self.e.history())), (["file.bin"], 1))
+
+    def test_stays_awake(self):
+        with mock.patch.object(eng.windows, "execution_state") as asked:
+            i = self.add("/slow.bin")
+            self.until(lambda: asked.call_args == mock.call(0x80000001))
+            self.finish(i)
+            self.until(lambda: asked.call_args == mock.call(0x80000000))
+
+    def test_downloads_folder(self):
+        self.assertTrue(os.path.isabs(eng.windows.downloads_folder()))
+        self.assertTrue(eng.windows.downloads_folder().endswith("Downloads"))
+
+    def test_port_cannot_be_shared(self):
+        first = make_server(self.e, "T" * 40, 0, self.tmp.name)
+        port = first.server_port
+        try:
+            with mock.patch.object(app, "PORT", port):
+                self.assertFalse(app.port_is_free())
+            with self.assertRaises(OSError):
+                make_server(self.e, "T" * 40, port, self.tmp.name)
+        finally:
+            first.server_close()
+        with mock.patch.object(app, "PORT", port):
+            self.assertTrue(app.port_is_free())
+
+    def press(self, button):
+        """Open the folder dialog, press a button in it, and return what it gave."""
+        user32, got = eng.windows.user32, []
+        ask = threading.Thread(daemon=True, target=lambda: got.append(
+            server.choose_folder(self.out)))
+        ask.start()
+        find = eng.windows.declare(user32, "FindWindowW", ctypes.c_void_p, ctypes.c_wchar_p,
+                                   ctypes.c_wchar_p)
+        self.until(lambda: find("#32770", "Save downloads in"))
+        time.sleep(1)
+        user32.PostMessageW(ctypes.c_void_p(find("#32770", "Save downloads in")), 0x111, button, None)
+        ask.join(10)
+        self.assertFalse(ask.is_alive())
+        return got[0]
+
+    def test_choosing_a_folder(self):
+        self.assertIsNone(self.press(2), "cancelled")
+        self.assertTrue(os.path.samefile(self.press(1), self.out))
 
 
 class MenuBar(unittest.TestCase):

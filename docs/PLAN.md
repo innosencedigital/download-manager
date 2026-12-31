@@ -46,11 +46,9 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 
 - The first click on Resume after switching to another app
 - `install.sh`
-- `tools/ps5_speed_test.py` against the PS5
 
 ## Ideas for later
 
-- Send files to a PS5 over FTP: see `PS5-UPLOAD-PLAN.md`
 - Build an Intel DMG in each release too
 - Change the start time of a download already in the list
 - Check a file against a published checksum

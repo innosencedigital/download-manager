@@ -8,6 +8,7 @@ Download Manager is a free app for macOS. It splits files into parts to download
 </picture>
 
 - Pause, stop, resume and rename downloads, even while they're running.
+- Replace a link that has expired and keep your progress.
 - Choose how many files download at once, how many connections each one uses, and which goes first.
 - Set a start time or a speed limit.
 - See and control each part of a download.
@@ -40,6 +41,7 @@ Paste one or more links at the top and press **Download**. **Options** sets a st
 | Resume | Carries on from where it left off. |
 | Delete | Unfinished: removes it and its partial file. Finished: removes the entry, and moves the file to the Bin only if you choose that. |
 | Rename | Changes the name, even while downloading. The ending, such as `.zip`, is added if you leave it off. The file in your folder is renamed straight away. Until the download finishes, its name also ends in `.haulpart`. |
+| Replace link | Carries on from a new link to the same file, for when the old one has expired. A failed or running download continues straight away. A paused one waits for **Resume**. |
 | Open | Opens the finished file. |
 
 <picture>
@@ -120,6 +122,7 @@ The window's title shows the version you have. **Settings, About** also shows wh
 
 - Download Manager has to be open for downloads and scheduled starts to run. You can close its window, but if you quit, downloads wait until you open it again.
 - Some servers can't resume. Download Manager says so on the download, and pausing one of those starts it again from zero.
+- **Replace link** checks that the new link leads to the same version of the file. If it doesn't, nothing changes and your progress is kept. If the server can't resume, the file starts again from zero.
 - It downloads ordinary web files. It doesn't do torrents or save streaming video.
 
 ## Your data

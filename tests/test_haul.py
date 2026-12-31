@@ -627,6 +627,16 @@ class Queue(Base):
         self.assertLess(got, 2000 * 1024 * 2.1)
         self.assertGreater(got, 2000 * 1024 * 0.8)
 
+    def test_finished_since(self):
+        start = time.time()
+        i = self.add("/file.bin")
+        self.assertEqual(self.e.finished_since(start), 0)
+        self.finish(i)
+        self.assertEqual(self.e.finished_since(start), 1)
+        self.assertEqual(self.e.finished_since(time.time()), 0)
+        self.e.delete(i)
+        self.assertEqual(self.e.finished_since(start), 0)
+
     def test_history_and_delete(self):
         i = self.add("/file.bin")
         self.finish(i)
@@ -875,23 +885,23 @@ class MenuBar(unittest.TestCase):
             {"name": n, "status": s, "done": d, "size": t} for n, s, d, t in items]}
 
     def test_nothing_downloading(self):
-        beside, lines = menubar.summary(self.state())
-        self.assertEqual(beside, "")
+        beside, lines, filled = menubar.summary(self.state())
+        self.assertEqual((beside, filled), ("", None))
         self.assertEqual([t for t in lines if t], ["Nothing downloading"])
 
     def test_progress(self):
-        beside, lines = menubar.summary(self.state(
+        beside, lines, filled = menubar.summary(self.state(
             ("a.zip", "paused", 500, 1000), ("b.zip", "downloading", 250000, 1000000),
             ("c.zip", "error", 0, None), ("d.zip", "downloading", 1250000, 2000000),
             ("e.zip", "queued", 0, None), speed=46700000))
-        self.assertEqual(beside, "46.7 MB/s")
+        self.assertEqual((beside, filled), ("46.7 MB/s", 50))
         self.assertEqual(lines, ["46.7 MB/s, 2 downloading", "1.5 MB of 3.0 MB downloaded",
                                  "b.zip  25%", "d.zip  62%", "c.zip  Failed",
                                  "2 more in Download Manager"])
 
     def test_unknown_size_and_long_name(self):
-        _, lines = menubar.summary(self.state(("x" * 90 + ".zip", "downloading", 999, None)))
-        self.assertEqual(lines[1], "999 bytes downloaded")
+        _, lines, filled = menubar.summary(self.state(("x" * 90 + ".zip", "downloading", 999, None)))
+        self.assertEqual((lines[1], filled), ("999 bytes downloaded", 0))
         self.assertTrue(lines[2].strip().endswith(".zip"))
         self.assertLess(len(lines[2]), 45)
 

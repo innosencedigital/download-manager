@@ -67,7 +67,7 @@ The **connections** menu on each download changes how many it uses, from 1 to 16
 
 **Parallel downloads** in the top right sets how many files download at once (1 to 10). To share a speed limit between all downloads, turn on **Settings, Limit download speed**.
 
-Closing the window doesn't quit Download Manager. Downloads carry on, and its icon stays in the menu bar at the top of the screen. While something is downloading, the total speed is shown beside it. Click it to see how many files are downloading, how much has arrived and how far along each one is, or to open the window again. To quit, choose **Quit Download Manager** there, or press Command-Q in the window.
+Closing the window doesn't quit Download Manager. Downloads carry on, and its icon stays in the menu bar at the top of the screen. While something is downloading, the total speed is shown beside it. The Dock icon has a progress bar while files are downloading, and a count of the downloads that have finished since you last used the window. Files of unknown size don't move the bar. Click the menu bar icon to see how much has arrived and how far along each one is, or to open the window again. To quit, choose **Quit Download Manager** there, or press Command-Q in the window.
 
 The sun or moon button in the top right switches between light and dark. **Settings, Appearance** can also follow macOS.
 

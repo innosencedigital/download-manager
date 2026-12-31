@@ -17,6 +17,7 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - [x] Replace an expired link without losing progress
 - [x] Light, dark or same as macOS
 - [x] Menu bar icon that shows progress, opens the window, and keeps downloads going when it is closed
+- [x] Progress bar on the Dock icon, and a count of finished downloads
 - [x] List of all downloads, with search, open and delete
 - [x] History that survives restarts
 - [x] Browser extension that falls back to the browser

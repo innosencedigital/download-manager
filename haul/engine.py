@@ -1257,6 +1257,12 @@ class Engine:
                      "seconds": i["seconds"], "folder": i["folder"],
                      "exists": bool(i["path"] and os.path.exists(i["path"]))} for i in rows]
 
+    def finished_since(self, when):
+        """How many downloads in the history finished after this time."""
+        with self.lock:
+            return sum(i["status"] == "completed" and i["finished_at"] > when
+                       for i in self.items.values())
+
     def close(self):
         with self.lock:
             if self.closed:

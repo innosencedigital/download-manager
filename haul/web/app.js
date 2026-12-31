@@ -102,6 +102,7 @@ const ICONS = {
   sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
   moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z",
   pencil: "M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z",
+  link: "M10 14a4 4 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1-1",
   again: "M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5",
 };
 function icon(name) {
@@ -184,7 +185,7 @@ function makeDownload(d) {
   li.parts = {
     resume: button("Resume", go("resume"), "play"), pause: button("Pause", go("pause"), "pause"),
     restart: button("Restart", go("restart"), "again"),
-    stop: button("Stop", go("stop"), "stop", true), rename: renameButton(d), del: deleteButton(d),
+    stop: button("Stop", go("stop"), "stop", true), link: linkButton(d), rename: renameButton(d), del: deleteButton(d),
   };
   find("acts").append(...Object.values(li.parts));
   Object.assign(li.parts, { pr, cn });
@@ -222,6 +223,8 @@ function updateDownload(li, d) {
   p.resume.hidden = running || d.status === "queued";
   put(p.resume.label, { scheduled: "Start now", retrying: "Try now", error: "Try again" }[d.status] || "Resume");
   p.restart.hidden = d.status !== "error";
+  p.link.classList.toggle("icon", d.status !== "error");     // spelled out when it may be the fix
+  p.link.label.hidden = d.status !== "error";
   setFacts(meta, facts(d));
 
   map.classList.toggle("unknown", running && !d.size);
@@ -301,32 +304,66 @@ function updatePart(li, p) {
   li.first.setAttribute("aria-pressed", p.first);
 }
 
-// Rename swaps the name for a box, with everything before the extension selected.
+// Rename and Replace link swap the name for a box, one at a time.
+function editName(li, opener, label, value, save) {
+  const name = li.querySelector(".name"), old = li.querySelector(".rename");
+  if (old && old.opener === opener) return old.querySelector("input").focus();
+  if (old) old.remove();
+  const form = document.createElement("form"), box = document.createElement("input");
+  form.className = "rename";
+  form.opener = opener;
+  box.value = value;
+  box.spellcheck = false;
+  box.setAttribute("aria-label", label);
+  const close = () => {
+    if (!form.isConnected) return;       // the other box has taken its place
+    form.remove(); name.hidden = false; opener.focus();
+  };
+  const ok = button("Save");
+  ok.type = "submit";
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    if (ok.disabled) return;
+    ok.disabled = true;
+    const done = await save(box.value);
+    ok.disabled = false;
+    if (done) close(); else if (form.isConnected) box.focus();
+  };
+  form.onkeydown = ev => { if (ev.key === "Escape") close(); };
+  form.append(box, ok, button("Cancel", close));
+  name.hidden = true;
+  name.after(form);
+  box.focus();
+  return box;
+}
 function renameButton(d) {
   return button("Rename", e => {
-    const li = e.currentTarget.closest("li"), name = li.querySelector(".name");
-    if (name.hidden) return li.querySelector(".rename input").focus();
-    const form = document.createElement("form"), box = document.createElement("input");
-    form.className = "rename";
-    box.value = name.textContent;
-    box.spellcheck = false;
-    box.setAttribute("aria-label", "New name");
-    const close = () => { form.remove(); name.hidden = false; li.parts.rename.focus(); };
-    form.onsubmit = async ev => {
-      ev.preventDefault();
+    const li = e.currentTarget.closest("li");
+    const box = editName(li, e.currentTarget, "New name", li.querySelector(".name").textContent, name => {
       histKey = "";                      // fetch the history again, so it shows the new name
-      if (await act(`item/${d.id}/rename`, { name: box.value })) close(); else box.focus();
-    };
-    form.onkeydown = ev => { if (ev.key === "Escape") close(); };
-    const save = button("Save");
-    save.type = "submit";
-    form.append(box, save, button("Cancel", close));
-    name.hidden = true;
-    name.after(form);
-    box.focus();
+      return act(`item/${d.id}/rename`, { name });
+    });
+    if (!box) return;
     const stem = box.value.replace(/(\.tar)?\.[^.\s]{1,19}$/, "");
-    box.setSelectionRange(0, stem.length || box.value.length);
+    box.setSelectionRange(0, stem.length || box.value.length);   // all but the extension
   }, "pencil", true);
+}
+function linkButton(d) {
+  const b = button("Replace link", e => {
+    const box = editName(e.currentTarget.closest("li"), b, "New link to the same file", "", async url => {
+      put(b.saving, "Checking");
+      const done = await act(`item/${d.id}/replace_url`, { url });
+      put(b.saving, "Save");
+      if (!done) box.select();           // so another link can be pasted over it
+      return done;
+    });
+    if (!box) return;
+    box.placeholder = "Paste a new link to the same file";
+    b.saving = box.form.querySelector("[type=submit]").label;
+  }, "link");
+  b.title = "Replace link";
+  b.setAttribute("aria-label", "Replace link");
+  return b;
 }
 
 // Delete asks in place: the row's buttons are swapped for the choices.

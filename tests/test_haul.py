@@ -41,7 +41,11 @@ class Site(ThreadingHTTPServer):
         self.ranges, self.cookies = [], []
         self.fast = False               # makes "slow" links quick, once a test has seen enough
         self.broken = True              # whether "badpart" links refuse the last quarter
+        self.token = "new"              # links with any other "token=" have expired
         self.lock = threading.Lock()
+
+    def expired(self, path):
+        return "token=" in path and not path.endswith("token=" + self.token)
 
     def handle_error(self, *a):
         pass
@@ -65,6 +69,8 @@ class SiteHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/missing"):
             return self.send_error(404)
+        if s.expired(path):
+            return self.send_error(403)
         data = b"" if "empty" in path else s.data
         rng = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
         if self.headers.get("If-Range") not in (None, s.etag):
@@ -105,7 +111,7 @@ class SiteHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(hi - lo))
             self.end_headers()
             left = 700_000 if "flaky" in path else None
-            while lo < hi and not s.down:
+            while lo < hi and not s.down and not s.expired(path):
                 piece = data[lo:min(hi, lo + 32768)]
                 self.wfile.write(piece)
                 lo += len(piece)
@@ -451,6 +457,119 @@ class Downloads(Base):
         self.assertIsNone(seen["/file.bin"])
 
 
+class ReplaceLink(Base):
+    OLD, NEW = "/slow.bin?token=old", "/slow.bin?token=new"
+
+    def part_way(self, path=OLD, **kw):
+        self.site.token = "old"
+        i = self.add(path, **kw)
+        self.until(lambda: self.done_bytes(i) > 2_000_000)
+        return i
+
+    def expire(self, i):
+        self.site.token = "new"
+        self.until(lambda: self.status(i) == "error")
+        self.assertIn("expired", self.e.items[i]["error"])
+        self.assertIn("press Replace link", self.e.items[i]["error"])
+
+    def replace(self, i, path=NEW):
+        self.e.replace_url(i, self.site.base + path)
+
+    def refused(self, i, words, path=NEW):
+        """The link is turned down and the download is exactly as it was."""
+        before = json.dumps(self.e.items[i])
+        with self.assertRaisesRegex(eng.Fatal, words):
+            self.replace(i, path)
+        self.assertEqual(json.dumps(self.e.items[i]), before)
+
+    def test_expired_link_carries_on(self):
+        i = self.part_way()
+        self.expire(i)
+        kept = self.done_bytes(i)
+        places = {p for _, p, e in self.e.items[i]["segments"] if p < e}
+        self.site.ranges.clear()
+        self.replace(i)
+        self.assertGreaterEqual(self.done_bytes(i), kept)
+        self.finish(i)
+        self.assertLessEqual(places, set(self.site.ranges), "every part carried on from its place")
+
+    def test_while_running(self):
+        i = self.part_way()
+        self.site.expired = lambda path: False
+        try:
+            kept = self.done_bytes(i)
+            self.replace(i)
+            self.assertGreaterEqual(self.done_bytes(i), kept)
+        finally:
+            del self.site.expired
+        self.site.token = "new"
+        self.finish(i)
+
+    def test_paused_stays_paused_and_survives_quit(self):
+        i = self.part_way()
+        self.e.pause(i)
+        self.site.token = "new"
+        kept = self.done_bytes(i)
+        self.replace(i)
+        self.e.close()
+        self.e = self.boot()
+        time.sleep(0.7)
+        self.assertEqual((self.status(i), self.done_bytes(i)), ("paused", kept))
+        self.e.resume(i)
+        self.finish(i)
+
+    def test_other_files_are_refused(self):
+        i = self.part_way()
+        self.expire(i)
+        self.refused(i, "expired.$", self.OLD)          # no advice to do what was just tried
+        self.refused(i, "isn't there", "/missing")
+        self.refused(i, "can't resume", "/norange.bin")
+        self.refused(i, "different file", "/empty.bin")
+        self.refused(i, "web page", "/page-empty")
+        self.site.etag = '"v2"'
+        self.refused(i, "different file")
+        self.site.etag, self.site.data = '"v1"', DATA[::-1]      # only the contents differ
+        self.refused(i, "different file")
+        self.site.down = True
+        self.refused(i, "Couldn't reach")
+        self.site.reset()
+        self.replace(i)
+        self.finish(i)
+
+    def test_before_anything_was_saved(self):
+        i = self.add(self.OLD)
+        self.until(lambda: self.status(i) == "error")
+        self.replace(i)
+        self.finish(i)
+        with self.assertRaisesRegex(eng.Fatal, "already finished"):
+            self.replace(i)
+
+    def test_server_that_cannot_resume(self):
+        i = self.part_way("/slow-norange.bin?token=old")
+        with self.assertRaisesRegex(eng.Fatal, "Pause the download first"):
+            self.replace(i)
+        self.e.pause(i)
+        self.site.token = "new"
+        self.replace(i)
+        self.assertEqual(self.done_bytes(i), 0)
+        self.e.resume(i)
+        self.finish(i)
+
+    def test_cookies_stay_with_their_site(self):
+        cookie = {"Cookie": "secret=1", "Referer": "http://a/", "User-Agent": "Me"}
+        i = self.part_way(headers=dict(cookie))
+        self.e.pause(i)
+        self.site.token = "new"
+        self.replace(i)
+        self.assertEqual(self.e.items[i]["headers"], cookie)
+        self.site.cookies.clear()
+        self.e.replace_url(i, self.site.base.replace("127.0.0.1", "localhost") + self.NEW)
+        self.assertEqual(self.e.items[i]["headers"], {"User-Agent": "Me"})
+        self.assertEqual({c for _, c in self.site.cookies}, {None})
+        self.e.resume(i)
+        self.finish(i)
+
+
 class Queue(Base):
     def running(self):
         return self.e.state()["running"]
@@ -507,6 +626,16 @@ class Queue(Base):
         got = sum(x["done"] for x in self.e.state()["items"])
         self.assertLess(got, 2000 * 1024 * 2.1)
         self.assertGreater(got, 2000 * 1024 * 0.8)
+
+    def test_finished_since(self):
+        start = time.time()
+        i = self.add("/file.bin")
+        self.assertEqual(self.e.finished_since(start), 0)
+        self.finish(i)
+        self.assertEqual(self.e.finished_since(start), 1)
+        self.assertEqual(self.e.finished_since(time.time()), 0)
+        self.e.delete(i)
+        self.assertEqual(self.e.finished_since(start), 0)
 
     def test_history_and_delete(self):
         i = self.add("/file.bin")
@@ -707,6 +836,14 @@ class Api(Base):
         self.assertEqual(self.call("/api/item/%s/rename" % i, {"name": ""})[0], 400)
         self.assertEqual(os.listdir(self.out), ["a.bin"])
 
+    def test_replace_link(self):
+        i = self.add("/file.bin?token=old")
+        self.until(lambda: self.status(i) == "error")
+        call = lambda url: self.call("/api/item/%s/replace_url" % i, {"url": url})[0]
+        self.assertEqual([call(""), call("ftp://a/b"), call(None)], [400] * 3)
+        self.assertEqual(call(self.site.base + "/file.bin?token=new"), 200)
+        self.finish(i)
+
     def test_version_is_shown_in_the_app_and_extension(self):
         about = json.loads(self.call("/api/state")[1])["about"]
         self.assertEqual(about, {"version": "", "time": None, "released": False}, "from source")
@@ -748,23 +885,23 @@ class MenuBar(unittest.TestCase):
             {"name": n, "status": s, "done": d, "size": t} for n, s, d, t in items]}
 
     def test_nothing_downloading(self):
-        beside, lines = menubar.summary(self.state())
-        self.assertEqual(beside, "")
+        beside, lines, filled = menubar.summary(self.state())
+        self.assertEqual((beside, filled), ("", None))
         self.assertEqual([t for t in lines if t], ["Nothing downloading"])
 
     def test_progress(self):
-        beside, lines = menubar.summary(self.state(
+        beside, lines, filled = menubar.summary(self.state(
             ("a.zip", "paused", 500, 1000), ("b.zip", "downloading", 250000, 1000000),
             ("c.zip", "error", 0, None), ("d.zip", "downloading", 1250000, 2000000),
             ("e.zip", "queued", 0, None), speed=46700000))
-        self.assertEqual(beside, "46.7 MB/s")
+        self.assertEqual((beside, filled), ("46.7 MB/s", 50))
         self.assertEqual(lines, ["46.7 MB/s, 2 downloading", "1.5 MB of 3.0 MB downloaded",
                                  "b.zip  25%", "d.zip  62%", "c.zip  Failed",
                                  "2 more in Download Manager"])
 
     def test_unknown_size_and_long_name(self):
-        _, lines = menubar.summary(self.state(("x" * 90 + ".zip", "downloading", 999, None)))
-        self.assertEqual(lines[1], "999 bytes downloaded")
+        _, lines, filled = menubar.summary(self.state(("x" * 90 + ".zip", "downloading", 999, None)))
+        self.assertEqual((lines[1], filled), ("999 bytes downloaded", 0))
         self.assertTrue(lines[2].strip().endswith(".zip"))
         self.assertLess(len(lines[2]), 45)
 

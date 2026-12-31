@@ -14,8 +14,10 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - [x] Part-by-part view with speed, retry, pause, resume and "first"
 - [x] Change the number of connections while a download is running
 - [x] Rename a download, before, during or after
+- [x] Replace an expired link without losing progress
 - [x] Light, dark or same as macOS
 - [x] Menu bar icon that shows progress, opens the window, and keeps downloads going when it is closed
+- [x] Progress bar on the Dock icon, and a count of finished downloads
 - [x] List of all downloads, with search, open and delete
 - [x] History that survives restarts
 - [x] Browser extension that falls back to the browser
@@ -51,6 +53,5 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - Send files to a PS5 over FTP: see `PS5-UPLOAD-PLAN.md`
 - Build an Intel DMG in each release too
 - Change the start time of a download already in the list
-- Replace an expired link without losing progress
 - Check a file against a published checksum
 - Safari extension (needs Xcode)

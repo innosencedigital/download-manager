@@ -31,6 +31,7 @@ TIMEOUT = 30                   # seconds without data before reconnecting
 GIVE_UP_AFTER = 45             # seconds without progress before freeing the slot
 MAX_AUTO_RETRIES = 10
 PART_SUFFIX = ".haulpart"
+SAMPLE = 64 * 1024             # saved bytes compared before trusting a new link
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
 
@@ -116,13 +117,15 @@ def open_url(url, headers=None, byte_range=None, validator=None, timeout=TIMEOUT
         e.close()
         if code in (408, 425, 429) or code in (500, 502, 503, 504):
             raise Busy("The server is busy (error %d)." % code)
-        raise Fatal({
+        err = Fatal({
             401: "The server wants you to sign in (error 401).",
             403: "The server refused this link (error 403). It may have expired.",
             404: "The file isn't there any more (error 404).",
             410: "The file isn't there any more (error 410).",
             416: "RANGE",
         }.get(code, "The server returned error %d." % code))
+        err.link = code in (401, 403, 410)         # a new link may be all it needs
+        raise err
 
 
 def filename_from(resp_headers, url):
@@ -819,7 +822,10 @@ class Engine:
                 except OSError as e:
                     it.update(status="error", error="Couldn't save the file: %s" % e.strerror)
             elif isinstance(err, Fatal) or it["retries"] >= MAX_AUTO_RETRIES:
-                it.update(status="error", error=str(err) or "The download failed.")
+                text = str(err) or "The download failed."
+                if getattr(err, "link", False):
+                    text += " To carry on, get a new link and press Replace link."
+                it.update(status="error", error=text)
             else:
                 moved = sum(s[1] - s[0] for s in it["segments"])
                 if moved > it.get("retry_mark", 0):
@@ -947,12 +953,101 @@ class Engine:
             it = self.get(item_id)
             if it["status"] in UNFINISHED:
                 self._stop(it, "queued")
-                self._drop_part(it)
-                it.update(segments=[], size=None, error=None, retry_at=None,
-                          start_at=None, retries=0, retry_mark=0, seconds=0, part_errors={},
-                          paused_parts=[], first_parts=[])
+                self._forget_progress(it)
+                it.update(error=None, retry_at=None, start_at=None, retries=0)
                 self._save(it)
         self.wake.set()
+
+    def _forget_progress(self, it):
+        self._drop_part(it)
+        it.update(segments=[], size=None, retry_mark=0, seconds=0, part_errors={},
+                  paused_parts=[], first_parts=[])
+
+    def replace_url(self, item_id, url):
+        """Carry on from another link to the same file, for when the old one has expired.
+
+        The new link is checked first, without the lock as it can take a while. Nothing
+        changes unless it leads to the same file.
+        """
+        url = clean_url(url)
+        with self.lock:
+            it = self.get(item_id)
+            if it["status"] not in UNFINISHED:
+                raise Fatal("This download has already finished.")
+            before = (it["url"], it["size"], it["validator"])
+            saved = self._saved_sample(it)
+            if saved and not it["resumable"] and item_id in self.runners:
+                raise Fatal("This server can't resume, so a new link would start the file "
+                            "again from zero. Pause the download first if you want that.")
+            keep = bool(saved and it["resumable"])
+            headers = dict(it.get("headers") or {})
+        old, new = urllib.parse.urlsplit(before[0]), urllib.parse.urlsplit(url)
+        if (old.scheme, old.netloc) != (new.scheme, new.netloc):
+            headers.pop("Cookie", None)            # they belong to the old site
+            headers.pop("Referer", None)
+        try:
+            info = probe(url, headers, timeout=10)
+            _, size, validator = before
+            same = size is None or info["size"] in (None, size)
+            if keep:
+                same = (info["resumable"] and (info["size"], info["validator"]) == (size, validator)
+                        and self._matches(url, headers, *saved))
+        except (OSError, http.client.HTTPException):
+            raise Fatal("Couldn't reach that link. Check it and your connection, then try again.")
+        if not same:
+            if info["mime"] == "text/html":
+                raise Fatal("That link opens a web page, not the file. Copy the link of the "
+                            "download itself.")
+            if keep and not info["resumable"] and info["size"] == size:
+                raise Fatal("That link can't resume a download partway. Your progress is kept.")
+            raise Fatal("That link leads to a different file or version, so this download can't "
+                        "carry on from it. Add it as a new download instead.")
+        with self.lock:
+            it = self.get(item_id)
+            if it["status"] not in UNFINISHED or (not saved and self._saved_sample(it)) or \
+                    (it["url"], it["size"], it["validator"]) != before:
+                raise Fatal("The download changed while the link was being checked. Try again.")
+            if item_id in self.runners or it["status"] == "error":
+                self._stop(it, "queued")
+            if not keep:
+                self._forget_progress(it)
+            it.pop("probed", None)
+            it.update(url=url, headers=headers, error=None, retry_at=None, retries=0,
+                      part_errors={})
+            self._save(it)
+        self.wake.set()
+
+    def _saved_sample(self, it):
+        """(position, bytes) from the longest stretch saved so far, or None if there is none.
+
+        Call with the lock held, so a rename can't move the file.
+        """
+        r = self.runners.get(it["id"])
+        segments = (r.snapshot() if r else None) or it.get("segments") or []
+        start, pos, _ = max(segments, key=lambda s: s[1] - s[0], default=(0, 0, 0))
+        if pos == start or not it.get("part"):
+            return None
+        start = max(start, pos - SAMPLE)
+        try:
+            with open(it["part"], "rb") as f:
+                f.seek(start)
+                return start, f.read(pos - start)
+        except FileNotFoundError:
+            return None                            # deleted by someone, so it starts again
+
+    @staticmethod
+    def _matches(url, headers, start, data):
+        """Whether a link has these bytes at this position."""
+        if not data:
+            return False
+        try:
+            resp = open_url(url, headers, "%d-%d" % (start, start + len(data) - 1), timeout=10)
+        except Fatal as e:
+            if str(e) == "RANGE":
+                return False
+            raise
+        with resp:
+            return resp.status == 206 and resp.read(len(data)) == data
 
     def delete(self, item_id, bin_file=False):
         """Take a download off the list. A finished file stays unless bin_file is set."""
@@ -1161,6 +1256,12 @@ class Engine:
                      "size": i["size"], "finished_at": i["finished_at"],
                      "seconds": i["seconds"], "folder": i["folder"],
                      "exists": bool(i["path"] and os.path.exists(i["path"]))} for i in rows]
+
+    def finished_since(self, when):
+        """How many downloads in the history finished after this time."""
+        with self.lock:
+            return sum(i["status"] == "completed" and i["finished_at"] > when
+                       for i in self.items.values())
 
     def close(self):
         with self.lock:

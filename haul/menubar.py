@@ -1,4 +1,7 @@
-"""The icon in the macOS menu bar, which shows progress and stays when the window is closed."""
+"""The icon in the macOS menu bar, which shows progress and stays when the window is closed.
+
+Also the Dock icon's progress bar, and its count of downloads that finished unseen.
+"""
 import sys
 import threading
 import time
@@ -31,7 +34,8 @@ def describe(d):
 
 
 def summary(state):
-    """What to show for engine.state(): the text beside the icon, then the menu's lines.
+    """What to show for engine.state(): the text beside the icon, the menu's lines and how
+    far the Dock icon's bar is filled, from 0 to 100, or None for no bar.
 
     The lines are the speed and count, the amount downloaded, SHOWN downloads and
     how many more there are. An empty line is hidden.
@@ -45,12 +49,15 @@ def summary(state):
         if all(d["size"] for d in active):
             amount += " of " + size(sum(d["size"] for d in active))
         amount += " downloaded"
+    sized = [d for d in active if d["size"]]              # the bar can only count these
+    total = sum(d["size"] for d in sized)
+    filled = sum(d["done"] for d in sized) * 100 // total if total else 0
     rank = {"downloading": 0, "error": 1}
     names = [describe(d) for d in sorted(state["items"], key=lambda d: rank.get(d["status"], 2))]
     more = len(names) - SHOWN
     names = (names + [""] * SHOWN)[:SHOWN]
     return beside, [now, amount] + names + [
-        "%d more in Download Manager" % more if more > 0 else ""]
+        "%d more in Download Manager" % more if more > 0 else ""], filled if active else None
 
 
 def draw_icon():
@@ -69,6 +76,27 @@ def draw_icon():
     return image
 
 
+def draw_dock_icon(app_icon, percent):
+    """The app icon with a progress bar across the bottom."""
+    from AppKit import NSBezierPath, NSColor, NSCompositingOperationSourceOver, NSImage
+
+    def bar(left, bottom, width, height, *colour):
+        NSColor.colorWithSRGBRed_green_blue_alpha_(*colour).set()
+        NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            ((left, bottom), (width, height)), height / 2, height / 2).fill()
+
+    def draw(rect):
+        app_icon.drawInRect_fromRect_operation_fraction_(
+            rect, ((0, 0), (0, 0)), NSCompositingOperationSourceOver, 1)
+        bar(12, 14, 104, 18, 1, 1, 1, 1)
+        bar(14, 16, 100, 14, .09, .09, .1, 1)
+        if percent:
+            bar(14, 16, max(14, percent), 14, .35, .66, 1, 1)
+        return True
+
+    return NSImage.imageWithSize_flipped_drawingHandler_((128, 128), False, draw)
+
+
 def add(engine, show):
     """Add the icon and keep the app running when its window is closed.
 
@@ -77,7 +105,7 @@ def add(engine, show):
     """
     try:
         import objc
-        from AppKit import (NSApplication, NSFont, NSImageLeft, NSMenu, NSMenuItem,
+        from AppKit import (NSApplication, NSFont, NSImageLeft, NSImageView, NSMenu, NSMenuItem,
                             NSNotificationCenter, NSObject, NSStatusBar,
                             NSVariableStatusItemLength, NSWindowDidExitFullScreenNotification,
                             NSWindowStyleMaskFullScreen)
@@ -118,17 +146,36 @@ def add(engine, show):
         button.setToolTip_("Download Manager")
         button.setAccessibilityLabel_("Download Manager")
 
-        def draw(beside, texts):
+        icon.in_front, icon.seen = True, time.time()     # whether, and when, the window was in use
+        icon.bar = False                                 # whether the Dock icon has its bar
+        dock, app_icon = app.dockTile(), app.applicationIconImage()
+
+        def look():
+            icon.in_front = bool(app.isActive() and app.keyWindow())
+            if icon.in_front:
+                icon.seen = time.time()
+
+        def draw(beside, texts, percent, finished):
             button.setTitle_(beside and " " + beside)
             for item, text in zip(lines, texts):
                 item.setTitle_(text)
                 item.setHidden_(not text)
+            if percent is not None or icon.bar:          # otherwise leave the icon alone
+                image = app_icon if percent is None else draw_dock_icon(app_icon, percent)
+                plain = percent is None and getattr(sys, "frozen", False)
+                # From source, a plain icon would be Python's, so draw ours instead.
+                dock.setContentView_(None if plain else NSImageView.imageViewWithImage_(image))
+                dock.display()
+                icon.bar = percent is not None
+            dock.setBadgeLabel_(str(finished) if finished else None)
 
         def watch():
             # On its own thread, because the engine's lock could hold up the window.
             last = None
             while not engine.closed:
-                latest = summary(engine.state())
+                AppHelper.callAfter(look)
+                finished = 0 if icon.in_front else engine.finished_since(icon.seen)
+                latest = summary(engine.state()) + (finished,)
                 if latest != last:
                     AppHelper.callAfter(draw, *latest)
                     last = latest
@@ -159,7 +206,7 @@ def add(engine, show):
         # Last, so that closing still quits if there is no icon to come back from.
         objc.classAddMethods(BrowserView.WindowDelegate, [
             objc.selector(windowShouldClose_, signature=yes_no + b"@:@")])
-        draw(*summary(engine.state()))
+        draw(*summary(engine.state()), 0)
         threading.Thread(target=watch, daemon=True).start()
         return icon
     except Exception as e:

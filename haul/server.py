@@ -180,6 +180,8 @@ def make_server(engine, token, port, extension_dir, show_window=lambda: None,
                     return engine.set_part(item_id, body.get("part", -1), **flags)
                 if verb == "rename":
                     return engine.rename(item_id, body.get("name"))
+                if verb == "replace_url":
+                    return engine.replace_url(item_id, str(body.get("url") or ""))
                 if verb == "connections":
                     return engine.set_connections(item_id, body.get("value", 8))
                 if verb == "priority":

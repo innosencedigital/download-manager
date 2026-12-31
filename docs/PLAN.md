@@ -2,7 +2,7 @@
 
 ## Goal
 
-A download manager for personal use on macOS: many downloads at once, reliable pause and resume, one list of everything, and hand-off from the browser.
+A download manager for personal use on macOS and Windows: many downloads at once, reliable pause and resume, one list of everything, and hand-off from the browser.
 
 ## Version 1
 
@@ -23,7 +23,9 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - [x] Browser extension that falls back to the browser
 - [x] Automated tests
 - [x] Self-contained app and DMG build script
-- [x] A release on GitHub for each merged pull request marked `[major]`, `[minor]` or `[patch]`: version number, DMG and notes
+- [x] A release on GitHub for each merged pull request marked `[major]`, `[minor]` or `[patch]`: version number, DMG, Windows installer, portable `.exe` and notes
+- [x] Windows app, with a notification-area icon
+- [ ] Windows app tried by a person on a real PC
 - [x] First run of `build.sh` and the app window on a real Mac
 - [ ] First run of `install.sh`
 - [ ] Extension checked in everyday Chrome on the Mac
@@ -36,6 +38,7 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 | Threads, not asyncio | At most 160 connections, and the standard library is enough |
 | Split the largest remaining part when a connection is free | One slow connection doesn't hold up the end of a file |
 | PyInstaller for the app and DMG | People you share it with don't need Python |
+| An installer and a portable `.exe` for Windows | The installer opens faster and adds a Start menu entry. The portable one needs no installing. Neither needs an administrator |
 | Plain HTML and CSS, not React, shadcn/ui or Tailwind | Four screens don't justify a build step and extra packages to keep updated |
 | SQLite, saved once a second | A crash costs about a second of progress |
 | Extension pauses the browser's copy until Download Manager accepts | A failed hand-off never loses a download |
@@ -47,8 +50,22 @@ A download manager for personal use on macOS: many downloads at once, reliable p
 - The first click on Resume after switching to another app
 - `install.sh`
 
+## Still to check on a real Windows PC
+
+GitHub's Windows machine runs the tests, then opens both kinds of app, downloads a file, closes the window and brings it back. It also installs, updates and uninstalls. A person still needs to check:
+
+- The SmartScreen steps in the README, the installer's pages, and whether a virus scanner objects
+- The notification-area icon: its menu, Quit, and the messages when the window closes and a download finishes
+- **Show in File Explorer**, **Open**, and a file too big for the Recycle Bin, which should ask before deleting
+- Light and dark title bars, more than one screen, and a scaled display
+- Pasting links with a right-click, and the extension in Chrome and Edge
+- Staying awake during a long download, and shutting Windows down during one
+- Windows 10
+
 ## Ideas for later
 
+- Progress on the Windows taskbar button, like the Dock icon's
+- Sign the Windows app, so it opens without a warning
 - Build an Intel DMG in each release too
 - Change the start time of a download already in the list
 - Check a file against a published checksum

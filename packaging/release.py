@@ -57,7 +57,7 @@ def changes(root):
 
 
 def notes(root, version, oldest_macos, notarised):
-    text = "## What's new\n\n%s\n\n## Install\n\n" % changes(root)
+    text = "## What's new\n\n%s\n\n## Install\n\n### Mac\n\n" % changes(root)
     text += ("Download `Download-Manager-%s-arm64.dmg` below, open it and drag Download Manager to Applications. "
              "If you're updating, quit Download Manager first. Your downloads and settings are kept.\n\n"
              "Works on Macs with Apple silicon (M1 or later) and macOS %s or later.\n"
@@ -65,6 +65,16 @@ def notes(root, version, oldest_macos, notarised):
     if not notarised:
         text += ("\nApple hasn't checked this app, so macOS blocks it the first time. Try to open "
                  "it once, then go to System Settings, Privacy & Security, and click Open Anyway.\n")
+    text += ("\n### Windows\n\nDownload one of these below and open it:\n\n"
+             "- `Download-Manager-%s-setup.exe` installs the app and adds it to the Start menu. This suits "
+             "most people. To update, run the new one.\n"
+             "- `Download-Manager-%s-portable.exe` is the app itself, with nothing to install. Keep it "
+             "anywhere. It takes a few seconds longer to open. To update, quit Download Manager and "
+             "replace the file.\n\n"
+             "Both keep your downloads and settings when you update.\n\n"
+             "Works on 64-bit Windows 10 and 11.\n\n"
+             "They aren't signed, so Windows shows \"Windows protected your PC\" the first time. Click "
+             "More info, then Run anyway.\n" % (version, version))
     return text
 
 

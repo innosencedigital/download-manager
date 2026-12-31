@@ -62,7 +62,7 @@ The **connections** menu on each download changes how many it uses, from 1 to 16
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/settings-dark.png">
-  <img src="docs/settings.png" alt="The Settings page, with cards for downloads, this Mac and the browser extension">
+  <img src="docs/settings.png" alt="The Settings page, with cards for downloads, this Mac, the browser extension and the version">
 </picture>
 
 **Parallel downloads** in the top right sets how many files download at once (1 to 10). To share a speed limit between all downloads, turn on **Settings, Limit download speed**.

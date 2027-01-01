@@ -12,4 +12,4 @@ description: Test Download Manager after changing the engine, server, extension 
 5. For interface changes, start a separate copy with `./dev.sh` and try the change with a download running.
 6. For extension changes, restart Download Manager so it copies the new files, then press reload on `chrome://extensions`. Check a download with Download Manager open and with it closed. With it closed, the browser must finish the file.
 
-`install.sh`, the window, Finder, the Bin and notifications can only be checked on a Mac. Windows behaviour is tested by the Build workflow on each pull request (`OnWindows` in the tests, and `packaging/check_windows.py`), which also keeps pictures of the window.
+`install.sh`, the window, Finder, the Bin and notifications can only be checked on a Mac. Windows behaviour is tested by the Build workflow on each pull request (`OnWindows` in the tests, and `packaging/check_windows.py`), which also keeps pictures of the window. Linux behaviour is tested there too (`OnLinux`, and `packaging/check_linux.py`, which also runs in a container).

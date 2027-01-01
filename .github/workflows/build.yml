@@ -1,8 +1,8 @@
-# Test Download Manager and build it for macOS and Windows.
+# Test Download Manager and build it for macOS, Windows and Linux.
 #
 # On an open pull request this only tests and builds, so problems show before merging. The
 # apps are kept with the run for a week. release.yml uses it too, and then the last job
-# publishes them. That job needs all the others, so a release has both apps or doesn't exist.
+# publishes them. That job needs all the others, so a release has every app or doesn't exist.
 name: Build
 
 on:
@@ -147,8 +147,87 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  linux:
+    needs: version
+    if: needs.version.outputs.number != ''
+    runs-on: ubuntu-22.04         # the AppImage needs a Linux at least as new as this one
+    timeout-minutes: 20
+    env:
+      HAUL_VERSION: ${{ needs.version.outputs.number }}
+      HAUL_RELEASED: ${{ needs.version.outputs.released }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      # What Qt's browser engine uses, to go in the AppImage. The build names any that are missing.
+      - name: Install what the build needs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends squashfs-tools libegl1 libopengl0 \
+            libsnappy1v5 libminizip1 libva2 libva-drm2 libva-x11-2 libnss3 libxkbfile1 libxtst6 \
+            libxcomposite1 libxdamage1 libxrandr2 libasound2 libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+
+      - name: Build the .deb and the AppImage
+        run: python packaging/build_linux.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: |
+            dist/Download-Manager-*.deb
+            dist/Download-Manager-*.AppImage
+          if-no-files-found: error
+          retention-days: 7
+
+  check-linux:
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+        kind: [deb, AppImage]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: dist
+      # libegl1 draws windows. Every real desktop has it, so the AppImage uses the system's own.
+      - name: Install a small desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends xvfb openbox xdotool wmctrl imagemagick \
+            dbus python3-gi libxcb-cursor0 libegl1
+      - name: Install the .deb
+        if: matrix.kind == 'deb'
+        run: sudo apt-get install -qy ./dist/*.deb
+      - name: Check the app
+        run: |
+          app=download-manager
+          if [ "${{ matrix.kind }}" = AppImage ]; then app=$(echo "$PWD"/dist/*.AppImage); chmod +x "$app"; fi
+          dbus-run-session xvfb-run -a -s "-screen 0 1280x900x24" \
+            /usr/bin/python3 packaging/check_linux.py "$app" "$RUNNER_TEMP/check"
+      - name: Keep the pictures of the window
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-pictures-${{ matrix.os }}-${{ matrix.kind }}
+          path: ${{ runner.temp }}/check/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
   publish:
-    needs: [test, version, mac, windows]     # skipped if any of them failed or was skipped
+    needs: [test, version, mac, windows, linux, check-linux]     # skipped if any of them failed or was skipped
     if: inputs.bump != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -165,8 +244,12 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: windows
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
       # gh adds every file to a draft, then makes it public, so nobody sees half a release.
       - run: |
           gh release create "v$VERSION" "Download-Manager-$VERSION-arm64.dmg" \
             "Download-Manager-$VERSION-setup.exe" "Download-Manager-$VERSION-portable.exe" \
+            "Download-Manager-$VERSION.deb" "Download-Manager-$VERSION-x86_64.AppImage" \
             --target "$COMMIT" --title "Download Manager $VERSION" --notes-file notes.md

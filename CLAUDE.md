@@ -1,8 +1,8 @@
 # Download Manager
 
-Download manager for macOS and Windows. Python standard library engine, local web UI in a pywebview window, Chrome extension. See `docs/PLAN.md` for status and decisions.
+Download manager for macOS, Windows and Linux. Python standard library engine, local web UI in a pywebview window, Chrome extension. See `docs/PLAN.md` for status and decisions.
 
-The app used to be called Haul. Use Download Manager in anything people see. Keep `haul` where it is internal: the `haul` package, `HAUL_` variables, the `X-Haul-Token` header, the `.haulpart` ending, the bundle id `local.haul.app` and the data folders `~/Library/Application Support/Haul` and `%LOCALAPPDATA%\Haul`. Changing those would lose people's downloads or break their extension.
+The app used to be called Haul. Use Download Manager in anything people see. Keep `haul` where it is internal: the `haul` package, `HAUL_` variables, the `X-Haul-Token` header, the `.haulpart` ending, the bundle id `local.haul.app` and the data folders `~/Library/Application Support/Haul`, `%LOCALAPPDATA%\Haul` and `~/.haul`. Changing those would lose people's downloads or break their extension.
 
 ## Commands
 
@@ -11,6 +11,7 @@ The app used to be called Haul. Use Download Manager in anything people see. Kee
 - Install it on this Mac: `./install.sh`
 - Build a DMG to share: `./build.sh` (output in `dist/`, Mac only)
 - Build the installer and portable `.exe`: `py packaging\build_windows.py` (Windows only; GitHub also builds it for each pull request)
+- Build the `.deb` and AppImage: `python3 packaging/build_linux.py` (Linux only; GitHub also builds them)
 
 ## Getting changes into `main`
 
@@ -25,12 +26,14 @@ The app used to be called Haul. Use Download Manager in anything people see. Kee
 - `haul/menubar.py`: the menu bar icon and its progress menu (worded like the extension's pop-up), the Dock icon's progress bar and finished count, closing the window without quitting, and saving when macOS ends the app.
 - `haul/windows.py`: what Windows does differently (files, Recycle Bin, dialogs), through `ctypes`. Imported only on Windows.
 - `haul/tray.py`: the Windows counterpart of `menubar.py`: the notification-area icon, messages, title bar colour and closing without quitting.
-- `haul/__init__.py`: `ABOUT`, the version and time shown in Settings and the extension. `build.sh` and `build_windows.py` write them to `build.json`; only the release workflow sets `HAUL_RELEASED`, so other builds don't claim to be releases.
-- `haul/web/`: the interface. `theme.js` picks light or dark before the page is drawn. Plain HTML, CSS and JS with no build step. Wording is written for a Mac; `WINDOWS_WORDS` in `server.py` swaps it on Windows, in the extension too.
+- `haul/linux.py`: what Linux does differently, through common desktop tools. Start other programs with its `run` or `start`, or they get the AppImage's libraries.
+- `haul/linux_tray.py`: the Linux counterpart of `menubar.py`, with one class for GTK (the `.deb`) and one for Qt (the AppImage).
+- `haul/__init__.py`: `ABOUT`, the version and time shown in Settings and the extension. `build.sh`, `build_windows.py` and `build_linux.py` write them to `build.json`; only the release workflow sets `HAUL_RELEASED`, so other builds don't claim to be releases.
+- `haul/web/`: the interface. `theme.js` picks light or dark before the page is drawn. Plain HTML, CSS and JS with no build step. Wording is written for a Mac; `WINDOWS_WORDS` and `LINUX_WORDS` in `server.py` swap it, in the extension too.
 - `extension/`: Manifest V3 extension. Its pop-up repeats the colours from `haul/web/style.css`, so change both.
 - `.claude/skills/`: how to test Download Manager and how to change its interface.
-- `packaging/`: PyInstaller recipe, entry point, entitlements and the icon. To change the icon, edit `icon.svg` and run `.venv/bin/python packaging/make_icons.py`. New files the app needs at run time must be added to `datas` in `Haul.spec`. `installer.iss` is the Windows installer. `check_windows.py` tries the built Windows apps on GitHub.
-- `.github/workflows/build.yml`: tests and builds both apps for each pull request, without publishing.
+- `packaging/`: PyInstaller recipe, entry point, entitlements and the icon. To change the icon, edit `icon.svg` and run `.venv/bin/python packaging/make_icons.py`. New files the app needs at run time must be added to `datas` in `Haul.spec`. `installer.iss` is the Windows installer. `check_windows.py` and `check_linux.py` try the built apps on GitHub.
+- `.github/workflows/build.yml`: tests and builds every app for each pull request, without publishing.
 - `.github/workflows/release.yml`: when a pull request into `main` is merged with `[major]`, `[minor]` or `[patch]` in its title, runs `build.yml` and publishes a release if every job passed. Direct pushes publish nothing. `packaging/release.py` picks the version from the newest `v` tag and writes the notes from commit messages, so write those for people who use Download Manager: a short title, then `- ` details.
 - `tests/test_haul.py`: includes a test server that drops, limits and changes files.
 
@@ -53,6 +56,7 @@ The app used to be called Haul. Use Download Manager in anything people see. Kee
 - Part numbers are positions in `Runner.segments`. Only append to that list; never reorder it.
 - `accept_first_click` and `stay_responsive` in `__main__.py` handle macOS focus and background slowdown. `menubar.add` replaces pywebview's close handling. Check all three by hand on a Mac after upgrading pywebview.
 - On Windows, touch the window and its icon only through `Tray._later`, which uses the window's own thread. Closing hides the window only when the person closed it; blocking the other reasons would stop Windows shutting down.
+- On Linux, touch the window and its icon only through `desk.later`. Closing may hide the window only while `desk.visible()`, or there would be no way back to it.
 
 ## Rules that protect the computer
 

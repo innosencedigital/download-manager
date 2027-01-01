@@ -75,6 +75,14 @@ def notes(root, version, oldest_macos, notarised):
              "Works on 64-bit Windows 10 and 11.\n\n"
              "They aren't signed, so Windows shows \"Windows protected your PC\" the first time. Click "
              "More info, then Run anyway.\n" % (version, version))
+    text += ("\n### Linux\n\nDownload one of these below:\n\n"
+             "- `Download-Manager-%s.deb` is for Ubuntu 22.04, Debian 12, Linux Mint 21 and later. Open it "
+             "with your software app, or run `sudo apt install ./Download-Manager-%s.deb` in its folder. "
+             "To update, quit Download Manager and install the new one.\n"
+             "- `Download-Manager-%s-x86_64.AppImage` is for other systems with a 64-bit Intel or AMD "
+             "processor, and needs no installing. In the file's properties, allow it to run as a "
+             "program, then open it. To update, quit Download Manager and replace the file.\n\n"
+             "Both keep your downloads and settings when you update.\n" % (version, version, version))
     return text
 
 

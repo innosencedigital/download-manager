@@ -26,8 +26,11 @@ import uuid
 from email.message import Message
 
 WINDOWS = sys.platform == "win32"
+LINUX = sys.platform.startswith("linux")
 if WINDOWS:
     from . import windows
+if LINUX:
+    from . import linux
 
 CHUNK = 128 * 1024
 MIN_SPLIT = 1024 * 1024        # never split a remainder smaller than this
@@ -38,10 +41,12 @@ PART_SUFFIX = ".haulpart"
 SAMPLE = 64 * 1024             # saved bytes compared before trusting a new link
 USER_AGENT = ("Mozilla/5.0 (%s) AppleWebKit/537.36 (KHTML, like Gecko) "
               "Chrome/140.0.0.0 Safari/537.36" % (
-                  "Windows NT 10.0; Win64; x64" if WINDOWS else "Macintosh; Intel Mac OS X 10_15_7"))
+                  "Windows NT 10.0; Win64; x64" if WINDOWS else "X11; Linux x86_64" if LINUX
+                  else "Macintosh; Intel Mac OS X 10_15_7"))
 
 DEFAULTS = {
-    "folder": windows.downloads_folder() if WINDOWS else os.path.expanduser("~/Downloads"),
+    "folder": (windows.downloads_folder() if WINDOWS else linux.downloads_folder() if LINUX
+               else os.path.expanduser("~/Downloads")),
     "max_parallel": 3,
     "connections": 8,
     "speed_limit_kb": 0,
@@ -675,8 +680,13 @@ def move_to_bin(path):
         if not windows.recycle(path):
             raise Fatal("Windows didn't move that file to the Recycle Bin.")
         return
+    if LINUX:
+        if not linux.trash(path):
+            raise Fatal("That file couldn't be moved to the Trash. Some drives have none. To "
+                        "delete the file, use your file manager.")
+        return
     if sys.platform != "darwin":
-        raise Fatal("Moving files to the Bin only works on a Mac.")
+        raise Fatal("Moving files to the Bin doesn't work on this system.")
     try:
         from Foundation import NSURL, NSFileManager
         ok = NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(
@@ -803,10 +813,10 @@ class Engine:
                 windows.keep_awake(on)
                 self.awake = on or None
             return
-        if sys.platform != "darwin":
+        if sys.platform != "darwin" and not LINUX:
             return
         if on and self.awake is None:
-            self.awake = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
+            self.awake = linux.keep_awake() if LINUX else subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
         elif not on and self.awake is not None:
             self.awake.terminate()
             self.awake.wait()

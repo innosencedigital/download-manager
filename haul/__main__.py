@@ -13,12 +13,15 @@ import urllib.request
 import webbrowser
 
 from . import ABOUT, menubar
-from .engine import WINDOWS, Engine
+from .engine import LINUX, WINDOWS, Engine
 from .server import WEB, make_server, suit_system
 
 if WINDOWS:
     from . import windows
     from .tray import Tray
+if LINUX:
+    from . import linux
+    from .linux_tray import Tray, toolkit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.environ.get("HAUL_DATA") or (
@@ -26,7 +29,8 @@ DATA = os.environ.get("HAUL_DATA") or (
     else os.path.expanduser(
         "~/Library/Application Support/Haul" if sys.platform == "darwin" else "~/.haul"))
 PORT = int(os.environ.get("HAUL_PORT", "47615"))
-ICON = os.path.join(ROOT, "packaging", "icon.ico")        # only used on Windows
+ICON = (os.path.join(ROOT, "packaging", "icon.ico") if WINDOWS       # not used on a Mac
+        else os.path.join(ROOT, "extension", "icon.png"))
 WEBVIEW2 = "https://developer.microsoft.com/microsoft-edge/webview2/"
 
 
@@ -82,6 +86,8 @@ def fail(message):
                         "-e", "end run", message])
     if WINDOWS and getattr(sys, "frozen", False):
         windows.alert("Download Manager could not start", message)
+    if LINUX and not sys.stderr.isatty():        # opened from the app menu, not a terminal
+        linux.alert("Download Manager could not start", message)
     sys.exit(message)
 
 
@@ -90,6 +96,8 @@ def notify(item):
         subprocess.Popen(["/usr/bin/osascript", "-e", "on run argv", "-e",
                           'display notification (item 1 of argv) with title "Download finished"',
                           "-e", "end run", item["name"]], stderr=subprocess.DEVNULL)
+    if LINUX:
+        linux.notify("Download finished", item["name"])
 
 
 def port_is_free():
@@ -201,6 +209,8 @@ def main():
         if sys.stderr is None:                   # the built app has no console to show problems
             sys.stdout = sys.stderr = open(os.path.join(DATA, "log.txt"), "w", buffering=1,
                                            encoding="utf-8")
+    if LINUX:
+        webbrowser.register("desktop", None, linux.Browser(), preferred=True)
     window, tray = [], []
 
     def show():
@@ -218,7 +228,7 @@ def main():
 
     def finished(item):
         notify(item)
-        if tray:
+        if tray and WINDOWS:
             tray[0].notify("Download finished", item["name"])
 
     engine = Engine(DATA, on_complete=finished, start=False)
@@ -238,6 +248,10 @@ def main():
                 import webview
             except ImportError:
                 print("pywebview isn't installed, so Download Manager is opening in your browser.")
+        gui = toolkit() if webview and LINUX else None
+        if webview and LINUX and not gui:
+            webview = None
+            print("Neither GTK nor Qt is installed, so Download Manager is opening in your browser.")
         if webview:
             if sys.platform == "darwin":
                 brand_mac_app()
@@ -253,6 +267,10 @@ def main():
                 tray.append(Tray(engine, window[0], ICON))
                 window[0].events.loaded += tray[0].allow_paste
                 webview.start(icon=ICON)
+            elif LINUX:
+                linux.window = window[0]
+                tray.append(Tray(engine, window[0], ICON))
+                webview.start(gui=gui, icon=ICON)
             else:
                 webview.start()
         else:
@@ -266,6 +284,10 @@ def main():
     finally:
         engine.close()
         server.shutdown()
+    if LINUX:
+        # If the window closed while its page was loading, a thread of pywebview's waits for that
+        # page forever and would keep the app running unseen. Everything is saved by now.
+        os._exit(0)
 
 
 if __name__ == "__main__":

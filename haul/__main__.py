@@ -251,7 +251,7 @@ def main():
         gui = toolkit() if webview and LINUX else None
         if webview and LINUX and not gui:
             webview = None
-            print("Neither GTK nor Qt is installed, so Download Manager is opening in your browser.")
+            print("Neither GTK nor Qt could start, so Download Manager is opening in your browser.")
         if webview:
             if sys.platform == "darwin":
                 brand_mac_app()

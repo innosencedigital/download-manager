@@ -35,7 +35,8 @@ def toolkit():
         from qtpy.QtGui import QGuiApplication
         QGuiApplication.setApplicationName(APP_ID)
         QGuiApplication.setDesktopFileName(APP_ID)
-    except ImportError:
+    except ImportError as e:                # Qt is missing, or a system library it needs
+        print("window:", e, file=sys.stderr)
         return None                         # main() opens a browser instead
     return "qt"
 

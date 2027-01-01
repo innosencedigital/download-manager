@@ -202,11 +202,12 @@ jobs:
         with:
           name: linux
           path: dist
+      # libegl1 draws windows. Every real desktop has it, so the AppImage uses the system's own.
       - name: Install a small desktop
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends xvfb openbox xdotool wmctrl imagemagick \
-            dbus python3-gi libxcb-cursor0
+            dbus python3-gi libxcb-cursor0 libegl1
       - name: Install the .deb
         if: matrix.kind == 'deb'
         run: sudo apt-get install -qy ./dist/*.deb

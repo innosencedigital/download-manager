@@ -45,6 +45,7 @@ class Site(ThreadingHTTPServer):
         self.fast = False               # makes "slow" links quick, once a test has seen enough
         self.broken = True              # whether "badpart" links refuse the last quarter
         self.token = "new"              # links with any other "token=" have expired
+        self.expired_page = None        # what they open instead of an error: "signin" or "page"
         self.lock = threading.Lock()
 
     def expired(self, path):
@@ -72,6 +73,18 @@ class SiteHandler(BaseHTTPRequestHandler):
             return
         if path.startswith("/missing"):
             return self.send_error(404)
+        if s.expired(path) and s.expired_page == "signin":      # as Google Drive does
+            self.send_response(302)
+            self.send_header("Location", "/signin/identifier")
+            self.end_headers()
+            return
+        if path.startswith("/signin") or s.expired(path) and s.expired_page:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<title>Sign in</title>" * 50)
+            self.close_connection = True
+            return
         if s.expired(path):
             return self.send_error(403)
         data = b"" if "empty" in path else s.data
@@ -547,13 +560,47 @@ class ReplaceLink(Base):
         with self.assertRaisesRegex(eng.Fatal, "already finished"):
             self.replace(i)
 
+    def test_link_that_expires_into_a_web_page(self):
+        for page in ("signin", "page"):
+            for path in ("/slow.bin", "/slow-norange.bin"):
+                with self.subTest(page=page, path=path):
+                    self.site.reset()
+                    self.site.expired_page = page
+                    i = self.part_way(path + "?token=old")
+                    self.expire(i)
+                    kept = self.done_bytes(i)
+                    self.assertGreater(kept, 2_000_000)
+                    self.e.resume(i)                     # the old link, which still can't work
+                    self.until(lambda: self.status(i) == "error")
+                    self.assertEqual(self.done_bytes(i), kept, "the page isn't saved over the file")
+                    self.refused(i, "sign-in page|web page", path + "?token=older")
+                    self.site.ranges.clear()
+                    self.replace(i)                      # this one can resume, whatever the old did
+                    self.finish(i)
+                    self.assertNotIn(0, self.site.ranges, "nothing was downloaded twice")
+
+    def test_sign_in_page_is_not_saved_as_the_file(self):
+        self.site.expired_page, self.site.token = "signin", "new"
+        i = self.add(self.OLD)
+        self.until(lambda: self.status(i) == "error")
+        self.assertIn("sign-in page", self.e.items[i]["error"])
+        self.assertIn("press Replace link", self.e.items[i]["error"])
+        self.assertEqual(os.listdir(self.out), [])
+        self.refused(i, "sign-in page", "/slow.bin?token=older")
+        self.replace(i)
+        self.finish(i)
+        self.finish(self.add("/signin/help"), b"<title>Sign in</title>" * 50)      # asked for directly
+
     def test_server_that_cannot_resume(self):
+        new = "/slow-norange.bin?token=new"
         i = self.part_way("/slow-norange.bin?token=old")
-        with self.assertRaisesRegex(eng.Fatal, "Pause the download first"):
-            self.replace(i)
         self.e.pause(i)
         self.site.token = "new"
-        self.replace(i)
+        with self.assertRaises(eng.Fatal) as refused:
+            self.replace(i, new)
+        self.assertTrue(refused.exception.from_zero)
+        self.refused(i, "start again from zero", new)
+        self.e.replace_url(i, self.site.base + new, from_zero=True)
         self.assertEqual(self.done_bytes(i), 0)
         self.e.resume(i)
         self.finish(i)

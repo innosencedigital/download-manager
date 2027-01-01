@@ -172,7 +172,8 @@ The window's title shows the version you have. **Settings, About** also shows wh
 
 - Download Manager has to be open for downloads and scheduled starts to run. You can close its window, but if you quit, downloads wait until you open it again.
 - Some servers can't resume. Download Manager says so on the download, and pausing one of those starts it again from zero.
-- **Replace link** checks that the new link leads to the same version of the file. If it doesn't, nothing changes and your progress is kept. If the server can't resume, the file starts again from zero.
+- **Replace link** checks that the new link leads to the same version of the file. If it doesn't, nothing changes and your progress is kept. If the server can't resume, it asks before starting again from zero.
+- Some sites, such as Google Drive, send a sign-in page when a link expires. Download Manager keeps your progress and asks for a new link. Start the download in your browser again, copy the link of the download itself and use **Replace link**.
 - It downloads ordinary web files. It doesn't do torrents or save streaming video.
 
 ## Your data

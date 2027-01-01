@@ -10,7 +10,7 @@ async function api(path, body) {
     body: body && JSON.stringify(body),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error);
+  if (!res.ok) throw Object.assign(new Error(data.error), data);
   return data;
 }
 function toast(text) {
@@ -25,9 +25,9 @@ function put(el, text) {
   text = String(text);
   if (el.textContent !== text) el.textContent = text;
 }
-async function act(path, body = {}) {
+async function act(path, body = {}, failed = () => {}) {
   try { const r = await api(path, body); await refresh(); return r; }
-  catch (e) { toast(e.message || "Something went wrong."); }
+  catch (e) { toast(e.message || "Something went wrong."); failed(e); }
 }
 
 // ---- wording
@@ -350,15 +350,20 @@ function renameButton(d) {
 }
 function linkButton(d) {
   const b = button("Replace link", e => {
+    let losing = null;                   // the link that would lose the progress, once warned
     const box = editName(e.currentTarget.closest("li"), b, "New link to the same file", "", async url => {
+      const from_zero = url === losing;
+      losing = null;
       put(b.saving, "Checking");
-      const done = await act(`item/${d.id}/replace_url`, { url });
-      put(b.saving, "Save");
+      const done = await act(`item/${d.id}/replace_url`, { url, from_zero },
+        e => { if (e.from_zero) losing = url; });
+      put(b.saving, losing ? "Start from zero" : "Save");
       if (!done) box.select();           // so another link can be pasted over it
       return done;
     });
     if (!box) return;
     box.placeholder = "Paste a new link to the same file";
+    box.oninput = () => { losing = null; put(b.saving, "Save"); };
     b.saving = box.form.querySelector("[type=submit]").label;
   }, "link");
   b.title = "Replace link";

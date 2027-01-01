@@ -133,6 +133,23 @@ def open_url(url, headers=None, byte_range=None, validator=None, timeout=TIMEOUT
         raise err
 
 
+SIGN_IN = re.compile(r"//(accounts|login|signin|auth|sso)\.|/(sign|log)[-_]?in\b", re.I)
+
+
+def web_page_error(url, resp):
+    """What to say if a link opened a web page in place of the file."""
+    page = ("a sign-in page" if resp.geturl() != url and SIGN_IN.search(resp.geturl().split("?")[0])
+            else "a web page")
+    err = Fatal("The link opens %s, not the file. It may have expired." % page)
+    err.link = True
+    err.sign_in = page == "a sign-in page"
+    return err
+
+
+def is_page(resp):
+    return resp.headers.get_content_type() == "text/html"
+
+
 def filename_from(resp_headers, url):
     name = None
     cd = resp_headers.get("Content-Disposition")
@@ -192,6 +209,10 @@ def probe(url, headers=None, timeout=TIMEOUT):
             raise
         resp = open_url(url, headers, timeout=timeout)   # empty files answer 416
     with resp:
+        if is_page(resp):                  # Google Drive does this when a link expires
+            err = web_page_error(url, resp)
+            if err.sign_in:
+                raise err
         h = resp.headers
         size, resumable = None, False
         if resp.status == 206:
@@ -612,6 +633,12 @@ class Runner(threading.Thread):
                 break
         seg.waiting = False
 
+    def _refuse_page(self, resp):
+        """Stop if the link has started to open a web page, unless that's what was asked for."""
+        if is_page(resp) and not expects_page(self.item):
+            resp.close()
+            raise web_page_error(self.item["url"], resp)
+
     def _fetch(self, seg):
         it = self.item
         if it["resumable"]:
@@ -619,6 +646,7 @@ class Runner(threading.Thread):
                 pos, end = seg.pos, seg.end
             resp = open_url(it["url"], it.get("headers"), "%d-%d" % (pos, end - 1),
                             it.get("validator"))
+            self._refuse_page(resp)
             m = re.match(r"bytes\s+(\d+)-\d+/(\d+|\*)", resp.headers.get("Content-Range", ""))
             if resp.status != 206 or not m or int(m.group(1)) != pos or \
                     (m.group(2) != "*" and int(m.group(2)) != it["size"]):
@@ -629,6 +657,7 @@ class Runner(threading.Thread):
                 raise e
         else:
             resp = open_url(it["url"], it.get("headers"))
+            self._refuse_page(resp)      # before it can replace what has been saved
             with self.lock:
                 seg.pos = 0              # this server can only send from the start
         with resp:
@@ -665,6 +694,11 @@ class Runner(threading.Thread):
                 if finished:
                     return
                 self.engine.limiter.wait(len(data), self.stop)
+
+
+def expects_page(it):
+    """Whether a download is a web page itself. Ones from older versions didn't save their type."""
+    return it.get("mime") == "text/html" or it["name"].lower().endswith((".html", ".htm"))
 
 
 def move_to_bin(path):
@@ -830,7 +864,7 @@ class Engine:
             if not it.get("named"):
                 it["name"] = info["name"]
             it.update(size=info["size"], resumable=info["resumable"],
-                      validator=info["validator"])
+                      validator=info["validator"], mime=info["mime"])
             try:
                 os.makedirs(it["folder"], exist_ok=True)
             except OSError as e:
@@ -1029,11 +1063,11 @@ class Engine:
         it.update(segments=[], size=None, retry_mark=0, seconds=0, part_errors={},
                   paused_parts=[], first_parts=[])
 
-    def replace_url(self, item_id, url):
+    def replace_url(self, item_id, url, from_zero=False):
         """Carry on from another link to the same file, for when the old one has expired.
 
         The new link is checked first, without the lock as it can take a while. Nothing
-        changes unless it leads to the same file.
+        changes unless it leads to the same file. Progress is given up only with from_zero.
         """
         url = clean_url(url)
         with self.lock:
@@ -1042,10 +1076,9 @@ class Engine:
                 raise Fatal("This download has already finished.")
             before = (it["url"], it["size"], it["validator"])
             saved = self._saved_sample(it)
-            if saved and not it["resumable"] and item_id in self.runners:
-                raise Fatal("This server can't resume, so a new link would start the file "
-                            "again from zero. Pause the download first if you want that.")
-            keep = bool(saved and it["resumable"])
+            resumable = it["resumable"]
+            # Nothing is known about the file if the first link had already expired.
+            page_is_wrong = bool(saved or it.get("mime")) and not expects_page(it)
             headers = dict(it.get("headers") or {})
         old, new = urllib.parse.urlsplit(before[0]), urllib.parse.urlsplit(url)
         if (old.scheme, old.netloc) != (new.scheme, new.netloc):
@@ -1054,20 +1087,27 @@ class Engine:
         try:
             info = probe(url, headers, timeout=10)
             _, size, validator = before
-            same = size is None or info["size"] in (None, size)
-            if keep:
-                same = (info["resumable"] and (info["size"], info["validator"]) == (size, validator)
-                        and self._matches(url, headers, *saved))
+            # The old link may not have been able to resume when this one can.
+            keep = bool(saved) and info["resumable"] and size is not None and (
+                info["size"], info["validator"]) == (size, validator) and self._matches(
+                    url, headers, *saved)
+            same = keep or not (saved and resumable) and (
+                size is None or info["size"] in (None, size))
         except (OSError, http.client.HTTPException):
             raise Fatal("Couldn't reach that link. Check it and your connection, then try again.")
-        if not same:
+        if not same or info["mime"] == "text/html" and page_is_wrong:
             if info["mime"] == "text/html":
                 raise Fatal("That link opens a web page, not the file. Copy the link of the "
                             "download itself.")
-            if keep and not info["resumable"] and info["size"] == size:
+            if resumable and not info["resumable"] and info["size"] == size:
                 raise Fatal("That link can't resume a download partway. Your progress is kept.")
             raise Fatal("That link leads to a different file or version, so this download can't "
                         "carry on from it. Add it as a new download instead.")
+        if saved and not keep and not from_zero:
+            err = Fatal("This server can't resume, so the new link would start again from zero. "
+                        "Your progress is kept unless you choose that.")
+            err.from_zero = True
+            raise err
         with self.lock:
             it = self.get(item_id)
             if it["status"] not in UNFINISHED or (not saved and self._saved_sample(it)) or \
@@ -1075,7 +1115,9 @@ class Engine:
                 raise Fatal("The download changed while the link was being checked. Try again.")
             if item_id in self.runners or it["status"] == "error":
                 self._stop(it, "queued")
-            if not keep:
+            if keep:
+                it["resumable"] = True
+            else:
                 self._forget_progress(it)
             it.pop("probed", None)
             it.update(url=url, headers=headers, error=None, retry_at=None, retries=0,

@@ -157,7 +157,7 @@ def make_server(engine, token, port, extension_dir, show_window=lambda: None,
                     raise ValueError("Expected an object")
                 self.reply(200, self.act(self.path, body) or {"ok": True})
             except (Fatal, Busy) as e:
-                self.reply(400, {"error": str(e)})
+                self.reply(400, {"error": str(e), "from_zero": getattr(e, "from_zero", False)})
             except (ValueError, TypeError, OSError) as e:
                 self.reply(400, {"error": str(e) or "Something went wrong."})
 
@@ -213,7 +213,8 @@ def make_server(engine, token, port, extension_dir, show_window=lambda: None,
                 if verb == "rename":
                     return engine.rename(item_id, body.get("name"))
                 if verb == "replace_url":
-                    return engine.replace_url(item_id, str(body.get("url") or ""))
+                    return engine.replace_url(item_id, str(body.get("url") or ""),
+                                              from_zero=body.get("from_zero") is True)
                 if verb == "connections":
                     return engine.set_connections(item_id, body.get("value", 8))
                 if verb == "priority":

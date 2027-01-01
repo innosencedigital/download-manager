@@ -5,6 +5,7 @@ import json
 import os
 import random
 import re
+import shutil
 import sys
 import tempfile
 import threading
@@ -942,7 +943,7 @@ class SuitedToWindows(unittest.TestCase):
             self.assertEqual(eng.safe_name(safe, for_windows=True), safe, "nothing left to change")
         self.assertEqual(eng.safe_name('a?"b.zip.', for_windows=False), 'a?"b.zip.')
 
-    def test_wording(self):
+    def wording(self, words):
         files = [os.path.join(app.ROOT, *p) for p in (
             ("haul", "web", "index.html"), ("haul", "web", "app.js"),
             ("extension", "popup.js"), ("extension", "manifest.json"))]
@@ -950,11 +951,17 @@ class SuitedToWindows(unittest.TestCase):
         for path in files:
             with open(path, "rb") as f:
                 text += f.read()
-        for mac, _ in server.WINDOWS_WORDS:
-            self.assertIn(mac, text, "the wording changed, so change WINDOWS_WORDS too")
-        self.assertEqual(server.suit_system(text, for_windows=False), text)
+        for mac, _ in words:
+            self.assertIn(mac, text, "the wording changed, so change these words too")
+        self.assertEqual(server.suit_system(text, ()), text)
         self.assertIsNone(re.search(rb"\bMac\b|macOS|Finder|to Bin",
-                                    server.suit_system(text, for_windows=True)))
+                                    server.suit_system(text, words)))
+
+    def test_wording(self):
+        self.wording(server.WINDOWS_WORDS)
+
+    def test_wording_on_linux(self):
+        self.wording(server.LINUX_WORDS)
 
     def test_writing_without_pwrite(self):
         with tempfile.TemporaryFile() as f, mock.patch.object(eng, "os", mock.Mock(
@@ -1092,6 +1099,67 @@ class OnWindows(Base):
     def test_choosing_a_folder(self):
         self.assertIsNone(self.press(2), "cancelled")
         self.assertTrue(os.path.samefile(self.press(1), self.out))
+
+
+@unittest.skipUnless(eng.LINUX, "needs Linux")
+class OnLinux(Base):
+    def test_downloads_folder(self):
+        home = os.path.expanduser("~")
+        for line, folder in (
+                ('XDG_DOWNLOAD_DIR="$HOME/T\u00e9l\u00e9chargements"', home + "/T\u00e9l\u00e9chargements"),
+                ('XDG_DOWNLOAD_DIR="/big/My \\"files\\""', '/big/My "files"'),
+                ('XDG_DOWNLOAD_DIR="$HOME/"', home + "/Downloads"),
+                ('#XDG_DOWNLOAD_DIR="/no"', home + "/Downloads")):
+            with open(os.path.join(self.tmp.name, "user-dirs.dirs"), "w", encoding="utf-8") as f:
+                f.write('XDG_MUSIC_DIR="$HOME/Music"\n' + line + "\n")
+            with mock.patch.dict(os.environ, XDG_CONFIG_HOME=self.tmp.name):
+                self.assertEqual(eng.linux.downloads_folder(), folder)
+        with mock.patch.dict(os.environ, XDG_CONFIG_HOME=self.tmp.name + "/missing"):
+            self.assertEqual(eng.linux.downloads_folder(), home + "/Downloads")
+
+    def test_other_programs_do_not_get_the_appimage_libraries(self):
+        before = {"PATH": "/bin", "LD_LIBRARY_PATH": "/tmp/app/lib", "LD_LIBRARY_PATH_ORIG": "/mine",
+                  "QT_PLUGIN_PATH": "/tmp/app/plugins", "APPDIR": "/tmp"}
+        with mock.patch.multiple(eng.linux, BUNDLE="/tmp/app", BEFORE=before):
+            self.assertEqual(eng.linux.outside(), {"PATH": "/bin", "LD_LIBRARY_PATH": "/mine"})
+
+    def test_file_stays_if_it_cannot_go_to_the_trash(self):
+        i = self.add("/file.bin")
+        self.finish(i)
+        for code in (1, None):
+            with mock.patch.object(eng.linux, "run", return_value=code):
+                with self.assertRaisesRegex(eng.Fatal, "couldn't be moved to the Trash"):
+                    self.e.delete(i, bin_file=True)
+        self.assertEqual((os.listdir(self.out), len(self.e.history())), (["file.bin"], 1))
+
+    @unittest.skipUnless(shutil.which("gio"), "needs gio")
+    def test_trash(self):
+        # In the home folder, as other places such as /tmp may have no Trash.
+        with tempfile.TemporaryDirectory(dir=os.path.expanduser("~")) as home:
+            with mock.patch.dict(eng.linux.BEFORE, XDG_DATA_HOME=home):
+                path = os.path.join(home, "-a, b.bin")
+                with open(path, "w") as f:
+                    f.write("kept")
+                self.assertTrue(eng.linux.trash(path))
+                self.assertFalse(os.path.exists(path))
+                with open(os.path.join(home, "Trash", "files", "-a, b.bin")) as f:
+                    self.assertEqual(f.read(), "kept")
+
+    def test_stays_awake_only_while_downloading(self):
+        with mock.patch.object(eng.linux, "keep_awake") as asked:
+            i = self.add("/slow.bin")
+            self.until(lambda: asked.called)
+            self.finish(i)
+            self.until(lambda: asked.return_value.terminate.called)
+        self.assertEqual(asked.call_count, 1)
+
+    def test_no_desktop_tools(self):
+        with mock.patch.dict(eng.linux.BEFORE, PATH="/missing"), \
+                mock.patch.dict(os.environ, PATH="/missing"):
+            self.assertIsNone(eng.linux.keep_awake())
+            self.assertFalse(eng.linux.open_with_default("/x"))
+            eng.linux.notify("Download finished", "<a>.zip")
+            eng.linux.reveal("/x")
 
 
 class MenuBar(unittest.TestCase):

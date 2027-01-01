@@ -1,4 +1,4 @@
-"""Download Manager, a download manager for macOS and Windows."""
+"""Download Manager, a download manager for macOS, Windows and Linux."""
 import json
 import os
 

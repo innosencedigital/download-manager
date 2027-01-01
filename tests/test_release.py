@@ -45,6 +45,8 @@ class Release(unittest.TestCase):
         self.assertIn("Download-Manager-1.0.1-arm64.dmg", text)
         self.assertIn("Download-Manager-1.0.1-setup.exe", text)
         self.assertIn("Download-Manager-1.0.1-portable.exe", text)
+        self.assertIn("Download-Manager-1.0.1.deb", text)
+        self.assertIn("Download-Manager-1.0.1-x86_64.AppImage", text)
         self.assertIn("Run anyway", text)
         self.assertIn("Open Anyway", text)
         self.assertNotIn("Open Anyway", release.notes(self.root, "1.0.1", "11.0", True))

@@ -1,5 +1,5 @@
 # When a pull request with [major], [minor] or [patch] in its title is merged into
-# main: test it, build the Mac and Windows apps, and publish them with release notes under
+# main: test it, build the Mac, Windows and Linux apps, and publish them with release notes under
 # the next version number. Other pull requests, and direct pushes, don't make a release.
 name: Release
 

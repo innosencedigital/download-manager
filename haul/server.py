@@ -13,10 +13,12 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import ABOUT
-from .engine import WINDOWS, Busy, Fatal, clean_url, probe
+from .engine import LINUX, WINDOWS, Busy, Fatal, clean_url, probe
 
 if WINDOWS:
     from . import windows
+if LINUX:
+    from . import linux
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -24,24 +26,30 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/style.css": ("style.css", "text/css"), "/icon.png": ("icon.png", "image/png")}
 MAX_BODY = 1024 * 1024
 HANDOFF_HEADERS = ("Cookie", "Referer", "User-Agent")
-# The interface and the extension are written for a Mac. On Windows, these are swapped.
+# The interface and the extension are written for a Mac. On others, these are swapped.
 WINDOWS_WORDS = ((b"This Mac", b"This PC"), (b"this Mac", b"this PC"),
                  (b"Keep Mac awake", b"Keep PC awake"), (b"Same as macOS", b"Same as Windows"),
                  (b"Show in Finder", b"Show in File Explorer"),
                  (b"Move file to Bin", b"Move file to Recycle Bin"))
+LINUX_WORDS = ((b"This Mac", b"This computer"), (b"this Mac", b"this computer"),
+               (b"Keep Mac awake", b"Keep computer awake"),
+               (b"Same as macOS", b"Same as system"), (b"Show in Finder", b"Show in folder"),
+               (b"Move file to Bin", b"Move file to Trash"))
+WORDS = WINDOWS_WORDS if WINDOWS else LINUX_WORDS if LINUX else ()
 
 
-def suit_system(page, for_windows=WINDOWS):
+def suit_system(page, words=WORDS):
     """Use the words of the system this is running on. Takes and returns bytes."""
-    if for_windows:
-        for mac, other in WINDOWS_WORDS:
-            page = page.replace(mac, other)
+    for mac, other in words:
+        page = page.replace(mac, other)
     return page
 
 
 def reveal(path):
     if WINDOWS:
         windows.reveal(path)
+    if LINUX:
+        linux.reveal(path)
     if sys.platform == "darwin":
         subprocess.Popen(["/usr/bin/open", "-R", path])
 
@@ -56,6 +64,9 @@ def open_file(path):
                             "try again.")
             if e.winerror != 1223:                 # the person said no to a Windows question
                 raise Fatal("Windows couldn't open the file: %s" % e.strerror)
+    if LINUX and not linux.open_with_default(path):
+        raise Fatal("No app on this computer opens this kind of file. Install one, then "
+                    "try again.")
     if sys.platform == "darwin":
         subprocess.Popen(["/usr/bin/open", path])
 
@@ -63,6 +74,8 @@ def open_file(path):
 def choose_folder(start):
     if WINDOWS:
         return windows.choose_folder(start, "Save downloads in")
+    if LINUX:
+        return linux.choose_folder(start)
     if sys.platform != "darwin":
         return None
     script = ('on run argv\nactivate\nreturn POSIX path of (choose folder with prompt '

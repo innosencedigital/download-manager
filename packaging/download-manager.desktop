@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Download Manager
+Comment=Download files faster, and pause and resume them
+Exec=download-manager
+Icon=download-manager
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=download;downloader;resume;
+StartupWMClass=download-manager

@@ -1,8 +1,8 @@
-# Free Download Manager for Mac and Windows
+# Free Download Manager for Mac, Windows and Linux
 
-Download Manager is a free app for macOS and Windows. It splits files into parts to download faster, keeps your place when you pause, quit or lose your connection, and can take over downloads from your browser.
+Download Manager is a free app for macOS, Windows and Linux. It splits files into parts to download faster, keeps your place when you pause, quit or lose your connection, and can take over downloads from your browser.
 
-**[Download the latest version](https://github.com/innosencedigital/download-manager/releases/latest)** for a Mac with Apple silicon (macOS 11 or later) or a 64-bit PC (Windows 10 or 11). Then follow the steps for [Mac](#on-a-mac) or [Windows](#on-windows).
+**[Download the latest version](https://github.com/innosencedigital/download-manager/releases/latest)** for a Mac with Apple silicon (macOS 11 or later), a 64-bit PC (Windows 10 or 11) or Linux. Then follow the steps for [Mac](#on-a-mac), [Windows](#on-windows) or [Linux](#on-linux).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
@@ -15,7 +15,7 @@ Download Manager is a free app for macOS and Windows. It splits files into parts
 - Set a start time or a speed limit.
 - See and control each part of a download.
 - Send downloads from Chrome, Edge, Brave or Arc.
-- Close the window and downloads carry on, with an icon in the Mac menu bar or beside the clock on Windows.
+- Close the window and downloads carry on, with an icon in the Mac menu bar or beside the clock on Windows and most Linux desktops.
 - Light and dark mode.
 
 ## Install
@@ -46,9 +46,28 @@ If Smart App Control is turned on in Windows 11, it blocks apps that aren't sign
 
 Both share the same downloads and settings, and updating keeps them. If you use the browser extension, open the new version once, then press reload on the extension in `chrome://extensions`.
 
+### On Linux
+
+Download one of these from the [latest release](https://github.com/innosencedigital/download-manager/releases/latest):
+
+| File | Who it's for | To open it |
+| --- | --- | --- |
+| `Download-Manager-….deb` | Ubuntu 22.04, Debian 12, Linux Mint 21 and later, on any processor. | Open the file with your software app, or use the command below. Then open Download Manager from your apps. |
+| `Download-Manager-…-x86_64.AppImage` | Other systems from 2022 or later, with a 64-bit Intel or AMD processor. It is much larger, because it holds everything it needs. | In the file's properties, allow it to run as a program. Then open it. There is nothing to install. |
+
+To install the `.deb` with a command, open a terminal in the folder it is in:
+
+```bash
+sudo apt install ./Download-Manager-*.deb
+```
+
+If the AppImage doesn't open, your system may be missing FUSE. Install `fuse3`, or run the file in a terminal with `--appimage-extract-and-run` after its name.
+
+To update, quit Download Manager, then install the new `.deb` or replace the AppImage. Your downloads and settings are kept. If you use the browser extension, open the new version once, then press reload on the extension in `chrome://extensions`.
+
 ## Use it
 
-The pictures show the Mac app. The Windows app looks the same, apart from its title bar and lettering.
+The pictures show the Mac app. The Windows and Linux apps look the same, apart from the title bar and lettering.
 
 Paste one or more links at the top and press **Download**. **Options** sets a start time, priority, folder and number of connections for them.
 
@@ -62,7 +81,7 @@ Paste one or more links at the top and press **Download**. **Options** sets a st
 | Pause | Keeps your progress. **Resume all** starts it again. |
 | Stop | Keeps your progress, but **Resume all** leaves it alone. |
 | Resume | Carries on from where it left off. |
-| Delete | Unfinished: removes it and its partial file. Finished: removes the entry, and moves the file to the Bin (Recycle Bin on Windows) only if you choose that. |
+| Delete | Unfinished: removes it and its partial file. Finished: removes the entry, and moves the file to the Bin (Recycle Bin on Windows, Trash on Linux) only if you choose that. |
 | Rename | Changes the name, even while downloading. The ending, such as `.zip`, is added if you leave it off. The file in your folder is renamed straight away. Until the download finishes, its name also ends in `.haulpart`. |
 | Replace link | Carries on from a new link to the same file, for when the old one has expired. A failed or running download continues straight away. A paused one waits for **Resume**. |
 | Open | Opens the finished file. |
@@ -90,15 +109,17 @@ The **connections** menu on each download changes how many it uses, from 1 to 16
 
 **Parallel downloads** in the top right sets how many files download at once (1 to 10). To share a speed limit between all downloads, turn on **Settings, Limit download speed**.
 
-Closing the window doesn't quit Download Manager, and downloads carry on.
+Closing the window doesn't quit Download Manager, and downloads carry on. Some Linux desktops are different, as explained below.
 
 **On a Mac,** its icon stays in the menu bar at the top of the screen. While something is downloading, the total speed is shown beside it. The Dock icon has a progress bar while files are downloading, and a count of the downloads that have finished since you last used the window. Files of unknown size don't move the bar. Click the menu bar icon to see how much has arrived and how far along each one is, or to open the window again. To quit, choose **Quit Download Manager** there, or press Command-Q in the window.
 
 **On Windows,** its icon stays in the notification area beside the clock. It may be behind the arrow there. Click the icon to open the window again. Right-click it to see your downloads or to choose **Quit Download Manager**. You can also open the window by opening the app again.
 
+**On Linux,** its icon stays beside the clock. Click it to open the window, see your downloads or choose **Quit Download Manager**. Some desktops, such as GNOME without its AppIndicator extension, don't show these icons. There, closing the window quits Download Manager, and your downloads carry on from the same place when you open it again.
+
 The sun or moon button in the top right switches between light and dark. **Settings, Appearance** can also follow your system.
 
-Your computer stays awake while something is downloading. To change that, turn off **Settings, Keep Mac awake while downloading** (**Keep PC awake** on Windows).
+Your computer stays awake while something is downloading. To change that, turn off **Settings, Keep Mac awake while downloading** (**Keep PC awake** on Windows, **Keep computer awake** on Linux).
 
 ## Browser extension
 
@@ -130,7 +151,7 @@ The Mac app:
 
 It doesn't need your administrator password, camera, microphone, contacts, location, screen recording, accessibility or full disk access. Keeping your Mac awake needs no permission.
 
-The Windows app doesn't ask for any permissions.
+The Windows and Linux apps don't ask for any permissions.
 
 The browser extension:
 
@@ -163,6 +184,7 @@ Settings and history are in a folder with the app's old name. To uninstall, quit
 | --- | --- | --- |
 | Mac | `~/Library/Application Support/Haul` | In your Applications folder |
 | Windows | `%LOCALAPPDATA%\Haul` | In Settings, Apps if you installed it, or the portable `.exe` wherever you put it |
+| Linux | `~/.haul` | Run `sudo apt remove download-manager`, or delete the AppImage wherever you put it |
 
 ## Work on the code
 
@@ -174,6 +196,8 @@ Settings and history are in a folder with the app's old name. To uninstall, quit
 ```
 
 The first run creates a Python environment in `.venv`. This copy keeps its own settings and history in `.dev-data`, so it doesn't affect an installed Download Manager. If you want to test the browser extension with it, load the one from this copy's Settings.
+
+On Linux, `./dev.sh` opens it in your browser. To see its own window, run `.venv/bin/pip install PySide6 QtPy` once.
 
 On Windows, use these in PowerShell instead. The first two are only needed once:
 
@@ -220,7 +244,17 @@ py packaging\build_windows.py
 
 This makes the portable app in `dist`, such as `Download-Manager-1.7.0-portable.exe`. If you have [Inno Setup 6](https://jrsoftware.org/isinfo.php), it makes the installer too. Windows shows its warning until the app is signed with a code signing certificate, which costs money each year.
 
-You don't need a Windows PC to get them: GitHub builds both apps for every pull request. Open the pull request's **Checks**, choose **Build**, and download `windows` or `mac` from the bottom of the page. They are kept for a week.
+You don't need a Windows PC to get them: GitHub builds every app for each pull request. Open the pull request's **Checks**, choose **Build**, and download `windows`, `mac` or `linux` from the bottom of the page. They are kept for a week.
+
+### Build the Linux apps
+
+This has to run on Linux, with Python 3.9 or later. The `.deb` needs `dpkg-deb`, and the AppImage needs `squashfs-tools`:
+
+```bash
+python3 packaging/build_linux.py
+```
+
+This makes both files in `dist`. Add `deb` or `appimage` to make only one. The AppImage needs a Linux at least as new as the one that built it. If the build says files are missing, install the packages that have them. [build.yml](.github/workflows/build.yml) lists the ones Ubuntu 22.04 needs.
 
 ### Publish a release
 
@@ -234,7 +268,7 @@ Merging a pull request into `main` publishes a release on GitHub if its title sa
 
 For example: `Rename downloads [minor]`. Without one of these, nothing is published. Pushing straight to `main` doesn't publish anything either.
 
-GitHub runs the tests on macOS, Windows and Linux, builds the DMG for Apple silicon and both Windows files, checks that each one works, and lists what changed. It takes a few minutes. If anything fails on either system, nothing is published.
+GitHub runs the tests on macOS, Windows and Linux, builds the DMG for Apple silicon, both Windows files and both Linux files, checks that each one works, and lists what changed. It takes a few minutes. If anything fails on any system, nothing is published.
 
 - **Release notes:** they come from the commit messages since the last release. The first line becomes a heading and the lines below it become the details, so write them for the people who use Download Manager.
 - **Forgot the title?** On GitHub, open Actions, Release, choose Run workflow and pick major, minor or patch.
